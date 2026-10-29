@@ -1,0 +1,43 @@
+{
+  "profile_path": "config/profile.md",
+  "vault": {
+    "root": "/Users/you/Developer/ObsidianCore",
+    "folders": ["10-Work", "20-Projects"]
+  },
+  "search": {
+    "country": "IN",
+    "queries": ["Software Engineer II", "SDE 2 Java Spring Boot", "Full Stack Engineer Node.js", "Software Development Engineer Angular"],
+    "cities": ["Bengaluru", "Hyderabad", "Pune", "Gurugram", "Noida"],
+    "city_aliases": { "Bangalore": "Bengaluru", "Gurgaon": "Gurugram" },
+    "include_remote": true,
+    "careers_pages_per_night": 3,
+    "careers_pages": { "Genesys": "https://www.genesys.com/careers" }
+  },
+  "filters": {
+    "max_age_days": 30,
+    "salary_floor_lpa": 12,
+    "rating_overall_min": 3.8,
+    "rating_wlb_min": 3.5,
+    "require_ratings": true,
+    "min_years": 1,
+    "max_years": 4,
+    "min_employees": 1000,
+    "exclude_companies": ["Google", "Microsoft", "Amazon", "Meta", "Apple"],
+    "company_aliases": { "Telstra Business Technology Centre Perth South": "Telstra" },
+    "mnc_overrides": {},
+    "salary_2y_lpa": { "Nagarro": 8.5 }
+  },
+  "fit": {
+    "min_score": 70,
+    "max_matches_per_night": 10
+  },
+  "company_refresh_days": 30,
+  "sheet": {
+    "spreadsheet_id": "your-sheet-id",
+    "tab": "MNC Pipeline",
+    "first_data_row": 5,
+    "tiers": ["Product MNC", "GCC / bank", "Enterprise MNC", "Remote US"]
+  },
+  "redact_terms": ["internal-project-name", "TICKET-"],
+  "nightly": { "hour": 2, "minute": 17 }
+}

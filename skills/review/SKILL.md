@@ -1,0 +1,19 @@
+---
+name: review
+description: Morning review of job matches. Shows each match, records my approve or reject with a reason, then writes approved jobs to the MNC Pipeline tab of my Google Sheet. Use for "review matches", "morning report", "job matches".
+---
+
+Run from the repo root: `/Users/tushar/Developer/job-hunt-agent` (or wherever this plugin lives).
+
+## Steps
+1. Run `bin/jha pending --json`. If it is empty, say "No matches waiting" and go to step 4 (there may still be approved jobs to sync).
+2. Show the newest report from `data/reports/` as a short table: id, linked title, company, location, fit, flags, top gap.
+3. Ask with AskUserQuestion, up to 4 jobs per question set: "Approve <title> at <company> (fit N)?" with options "Approve" and "Reject". The person can type a reason through "Other"; a typed answer that starts with "approve" or "reject" counts as that verdict with the rest as the reason. Record each with `bin/jha decide <id> approve|reject "<reason>"`. Repeat for the rest.
+4. Sheet sync. Read `sheet.spreadsheet_id`, `sheet.tab` and `sheet.first_data_row` from `config/config.json`. With the Google Sheets connector, `get_values` on `'<tab>'!A<first_data_row>:K400`. Write the `values` array (rows of strings, as returned) to `data/run/sheet-rows.json` and run `bin/jha sheet-plan data/run/sheet-rows.json`.
+5. Apply each op in `ops` with Sheets `update_values`: the op's `range` and `values`, `valueInputOption: "USER_ENTERED"` (so the Role cell becomes a link). Do not write any other cell: this keeps the tab's columns, formulas and dropdowns intact.
+6. When every op succeeded, run `bin/jha sheet-ack data/run/sheet-plan.json`. If an op failed, stop and report which, without acking.
+7. Reply with: decisions recorded, rows added or filled, and a link to the sheet.
+
+## Stop points
+- Never change Stage, Applied on or Referrer on existing rows. Those are mine.
+- Never submit an application, open an apply form or contact anyone.

@@ -1,0 +1,115 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { mncOf, parseEmployees, upsertCompanies, companiesDue, seedFromSheet } from '../src/companies.ts';
+import { locationProblem, runGate, salaryMaxLpa, titleProblem, yearsProblem } from '../src/gate.ts';
+import { ingestPostings } from '../src/normalize.ts';
+import { memDb, NOW, okLink, posting, testConfig } from './helpers.ts';
+
+test('titleProblem', () => {
+  assert.equal(titleProblem('Software Engineer II - Full Stack - Java, React'), null);
+  assert.equal(titleProblem('SDE 2 Backend'), null);
+  assert.equal(titleProblem('Software Development Engineer 1'), null);
+  assert.match(titleProblem('Senior Software Engineer')!, /senior/);
+  assert.match(titleProblem('Sr. Java Developer')!, /senior/);
+  assert.match(titleProblem('Tech Lead, Payments')!, /senior/);
+  assert.match(titleProblem('Software Engineer III')!, /senior/);
+  assert.match(titleProblem('SDE-3')!, /senior/);
+  assert.match(titleProblem('AVP Engineering')!, /senior/);
+  assert.match(titleProblem('Software Engineering Intern')!, /intern/);
+  assert.match(titleProblem('Business Analyst')!, /not a software/);
+});
+
+test('yearsProblem uses the strictest requirement', () => {
+  const cfg = testConfig();
+  assert.equal(yearsProblem(cfg, 'Looking for 2-4 years of experience'), null);
+  assert.equal(yearsProblem(cfg, '1 to 3 yrs in Node.js'), null);
+  assert.equal(yearsProblem(cfg, 'No years mentioned'), null);
+  assert.match(yearsProblem(cfg, '6+ years of experience in Java; 2+ years of React')!, /6\+/);
+  assert.match(yearsProblem(cfg, 'Minimum 5 years experience')!, /5\+/);
+  assert.match(yearsProblem(cfg, '0-1 years, freshers welcome')!, /fresher/);
+  assert.equal(yearsProblem(cfg, 'Founded 120 years ago. Needs 3+ years.'), null);
+});
+
+test('locationProblem: cities, remote open to India, US-only remote', () => {
+  const cfg = testConfig();
+  assert.equal(locationProblem(cfg, 'Hyderabad, Telangana', ''), null);
+  assert.match(locationProblem(cfg, 'Chennai', '')!, /not in my cities/);
+  assert.equal(locationProblem(cfg, 'Remote', 'Work from anywhere in India'), null);
+  assert.match(locationProblem(cfg, 'Remote - US', '')!, /authorization/);
+  assert.match(locationProblem(cfg, 'Remote', 'Candidates must be authorized to work in the United States')!, /authorization/);
+  assert.match(locationProblem(testConfig((c) => { c.search.include_remote = false; }), 'Remote', '')!, /off/);
+});
+
+test('salaryMaxLpa', () => {
+  assert.equal(salaryMaxLpa('₹12,00,000 - ₹18,00,000 a year'), 18);
+  assert.equal(salaryMaxLpa('8-10 LPA'), 10);
+  assert.equal(salaryMaxLpa('₹90,000 a month'), 10.8);
+  assert.equal(salaryMaxLpa('Competitive'), null);
+  assert.equal(salaryMaxLpa(null), null);
+});
+
+test('mncOf: overrides, foreign HQ by size, Indian listed and big', () => {
+  const cfg = testConfig((c) => { c.filters.mnc_overrides = { Increff: false }; });
+  const co = (name: string, hq: string | null, employees: number | null, listed: number | null = null) => ({ name, hq_country: hq, employees, listed });
+  assert.equal(mncOf(cfg, co('Telstra', 'AU', 10000)), true);
+  assert.equal(mncOf(cfg, co('Tiny GmbH', 'DE', 50)), false);
+  assert.equal(mncOf(cfg, co('Infosys', 'IN', 300000, 1)), true);
+  assert.equal(mncOf(cfg, co('Startup', 'IN', 400, 0)), false);
+  assert.equal(mncOf(cfg, co('Increff', 'IN', 500000, 1)), false);
+  assert.equal(mncOf(cfg, co('Unknown', null, null)), null);
+  assert.equal(parseEmployees('10,000+'), 10000);
+  assert.equal(parseEmployees('1,001 to 5,000'), 1001);
+});
+
+async function setup(over?: (c: Record<string, any>) => void) {
+  const cfg = testConfig(over);
+  const db = memDb();
+  await ingestPostings(cfg, db, [
+    posting({ company: 'Telstra', jdText: '6+ years of experience in Java. '.repeat(10) }),
+    posting({ company: 'Tesco', title: 'SDE II', jdText: 'Tesco 2-4 years Java role. '.repeat(10) }),
+    posting({ company: 'Nagarro', title: 'Software Engineer', jdText: 'Nagarro 2+ years. '.repeat(20) }),
+    posting({ company: 'LowPay', title: 'Software Engineer', jdText: 'LowPay 2+ years. '.repeat(20) }),
+    posting({ company: 'GrumpyCo', title: 'Software Engineer', jdText: 'GrumpyCo 2+ years. '.repeat(20) }),
+    posting({ company: 'PostedPay', title: 'Software Engineer', salaryText: '₹14,00,000 - ₹20,00,000 a year', jdText: 'PostedPay 2+ years. '.repeat(20) }),
+    posting({ company: 'NotCached', title: 'Software Engineer', jdText: 'NotCached 2+ years. '.repeat(20) }),
+  ], okLink, NOW);
+  const big = { hqCountry: 'GB', employees: '10,000+', ratingOverall: 4, ratingWlb: 4 };
+  upsertCompanies(cfg, db, [
+    { name: 'Telstra', ...big, hqCountry: 'AU' },
+    { name: 'Tesco', ...big, salaryAvgLpa: 20 },
+    { name: 'Nagarro', ...big, hqCountry: 'DE' },
+    { name: 'LowPay', ...big, salaryAvgLpa: 9 },
+    { name: 'GrumpyCo', ...big, ratingWlb: 3.1 },
+    { name: 'PostedPay', ...big },
+  ], NOW);
+  return { cfg, db };
+}
+
+test('runGate applies every rule and leaves uncached companies for later', async () => {
+  const { cfg, db } = await setup();
+  const r = runGate(cfg, db, NOW);
+  assert.equal(r.candidates, 2);
+  assert.equal(r.waiting, 1);
+  const rows = Object.fromEntries(db.prepare('SELECT company, status, reason, flags FROM jobs').all().map((x: any) => [x.company, x]));
+  assert.equal(rows.Telstra.reason, 'asks 6+ years');
+  assert.equal(rows.Tesco.status, 'candidate');
+  assert.deepEqual(JSON.parse(rows.Tesco.flags), ['salary unverified']);
+  assert.match(rows.Nagarro.reason, /my note/);
+  assert.match(rows.LowPay.reason, /all-levels average 9/);
+  assert.match(rows.GrumpyCo.reason, /work-life balance/);
+  assert.equal(rows.PostedPay.status, 'candidate');
+  assert.deepEqual(JSON.parse(rows.PostedPay.flags), []);
+  assert.equal(rows.NotCached.status, 'new');
+});
+
+test('companies: sheet pin survives refresh; due list respects the refresh window', async () => {
+  const cfg = testConfig();
+  const db = memDb();
+  seedFromSheet(cfg, db, [{ company: 'Sarvam AI', tier: 'Product MNC' }]);
+  assert.deepEqual(companiesDue(cfg, db, ['Sarvam AI', 'Sarvam AI Pvt Ltd'], NOW), ['Sarvam AI']);
+  upsertCompanies(cfg, db, [{ name: 'Sarvam AI', hqCountry: 'IN', employees: 300, listed: false, tier: 'Remote US' }], NOW);
+  const row = db.prepare('SELECT mnc, tier FROM companies').get() as any;
+  assert.deepEqual({ ...row }, { mnc: 1, tier: 'Product MNC' });
+  assert.deepEqual(companiesDue(cfg, db, ['Sarvam AI'], NOW), []);
+  assert.deepEqual(companiesDue(cfg, db, ['Sarvam AI'], new Date(NOW.getTime() + 31 * 86_400_000)), ['Sarvam AI']);
+});

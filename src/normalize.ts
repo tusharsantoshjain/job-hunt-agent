@@ -1,0 +1,110 @@
+import { createHash } from 'node:crypto';
+import type { DatabaseSync } from 'node:sqlite';
+import type { Config } from './config.ts';
+import { locationProblem, titleProblem } from './gate.ts';
+
+/** A search result before details are fetched. Written by the scout skill. */
+export interface Hit { source: string; url: string; company: string; title: string; location: string; postedAt?: string | null; externalId?: string | null }
+/** A posting with its JD. Written by the scout skill into data/inbox/postings-*.json. */
+export interface RawPosting extends Hit { jdText: string; salaryText?: string | null; remote?: boolean }
+
+const SUFFIX = /\b(private|pvt|limited|ltd|inc|llc|llp|corp|corporation|co|company|plc|gmbh|india|technologies|technology|solutions|services|global|group|labs?)\b/g;
+
+export function companyKey(cfg: Config, name: string): string {
+  const canon = cfg.filters.company_aliases[name.trim()] ?? name;
+  return canon.toLowerCase().replace(/['’]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(SUFFIX, ' ').replace(/\s+/g, ' ').trim();
+}
+
+export function cityOf(cfg: Config, location: string): string | null {
+  const loc = location.toLowerCase();
+  if (/\bremote\b/.test(loc)) return 'remote';
+  for (const [alias, city] of Object.entries(cfg.search.city_aliases)) if (loc.includes(alias.toLowerCase())) return city;
+  return cfg.search.cities.find((c) => loc.includes(c.toLowerCase())) ?? null;
+}
+
+const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+export const jobKey = (cfg: Config, p: Hit) => `${companyKey(cfg, p.company)}|${norm(p.title)}|${cityOf(cfg, p.location) ?? norm(p.location)}`;
+// Same JD reposted under another company label or URL is the same job.
+export const jdHash = (jd: string) => (jd.trim().length < 200 ? null : createHash('sha1').update(norm(jd).slice(0, 1500)).digest('hex'));
+
+const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
+
+/** ISO "2026-10-01", "October 01, 2026", "1 Oct 2026" -> "2026-10-01"; anything else -> null. */
+export function parsePosted(s: string | null | undefined): string | null {
+  if (!s) return null;
+  const t = s.trim();
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  let m = t.match(/^([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/) ?? null;
+  let y: number, mo: number | undefined, d: number;
+  if (m) { mo = MONTHS[m[1]!.toLowerCase()]; d = +m[2]!; y = +m[3]!; }
+  else if ((m = t.match(/^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(\d{4})$/))) { mo = MONTHS[m[2]!.toLowerCase()]; d = +m[1]!; y = +m[3]!; }
+  else return null;
+  if (mo === undefined) return null;
+  return `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+}
+
+export const ageDays = (posted: string, now: Date) => Math.floor((now.getTime() - Date.parse(`${posted}T00:00:00Z`)) / 86_400_000);
+
+/** Which hits are worth a details call: new, recent, title and location plausible, company not excluded. */
+export function prefilter(cfg: Config, db: DatabaseSync, hits: Hit[], now = new Date()): { keep: Hit[]; skipped: Record<string, number> } {
+  const keep: Hit[] = [];
+  const skipped: Record<string, number> = {};
+  const skip = (why: string) => { skipped[why] = (skipped[why] ?? 0) + 1; };
+  const known = db.prepare('SELECT 1 FROM jobs WHERE key = ?');
+  const excluded = new Set(cfg.filters.exclude_companies.map((c) => companyKey(cfg, c)));
+  const seen = new Set<string>();
+  for (const h of hits) {
+    const key = jobKey(cfg, h);
+    const posted = parsePosted(h.postedAt);
+    if (seen.has(key) || known.get(key)) skip('known');
+    else if (posted && ageDays(posted, now) > cfg.filters.max_age_days) skip('older than max_age_days');
+    else if (excluded.has(companyKey(cfg, h.company))) skip('excluded company');
+    else if (titleProblem(h.title)) skip('title level');
+    else if (locationProblem(cfg, h.location, '')) skip('location');
+    else keep.push(h);
+    seen.add(key);
+  }
+  return { keep, skipped };
+}
+
+export type LinkCheck = (url: string) => Promise<'ok' | 'dead' | 'unknown'>;
+
+/** Only 404/410 count as dead: job boards often answer bots with 403 or 429. */
+export const httpLinkCheck: LinkCheck = async (url) => {
+  try {
+    const r = await fetch(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(10_000), headers: { 'user-agent': 'Mozilla/5.0 job-hunt-agent' } });
+    await r.body?.cancel();
+    return r.status === 404 || r.status === 410 ? 'dead' : r.ok ? 'ok' : 'unknown';
+  } catch { return 'unknown'; }
+};
+
+export interface IngestReport { received: number; added: number; duplicate: number; stale: number; dead: number; invalid: number }
+
+function valid(p: RawPosting): boolean {
+  return [p.source, p.url, p.company, p.title, p.location].every((v) => typeof v === 'string' && v.trim() !== '') && typeof p.jdText === 'string' && /^https?:\/\//.test(p.url);
+}
+
+export async function ingestPostings(cfg: Config, db: DatabaseSync, postings: RawPosting[], check: LinkCheck, now = new Date()): Promise<IngestReport> {
+  const rep: IngestReport = { received: postings.length, added: 0, duplicate: 0, stale: 0, dead: 0, invalid: 0 };
+  const byKey = db.prepare('SELECT 1 FROM jobs WHERE key = ?');
+  const byHash = db.prepare('SELECT 1 FROM jobs WHERE jd_hash = ?');
+  const insert = db.prepare(`INSERT INTO jobs (key, jd_hash, source, url, external_id, company, company_key, title, location, posted_at, jd_text, salary_text, remote, status, reason, first_seen, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  for (const p of postings) {
+    if (!valid(p)) { rep.invalid++; continue; }
+    const key = jobKey(cfg, p);
+    const hash = jdHash(p.jdText);
+    if (byKey.get(key) || (hash && byHash.get(hash))) { rep.duplicate++; continue; }
+    const posted = parsePosted(p.postedAt);
+    let status: 'new' | 'stale' | 'dead' = 'new';
+    let reason: string | null = null;
+    if (posted && ageDays(posted, now) > cfg.filters.max_age_days) { status = 'stale'; reason = `posted ${posted}`; rep.stale++; }
+    else if ((await check(p.url)) === 'dead') { status = 'dead'; reason = 'link returns 404/410'; rep.dead++; }
+    else rep.added++;
+    const remote = p.remote === true || cityOf(cfg, p.location) === 'remote';
+    const ts = now.toISOString();
+    insert.run(key, hash, p.source, p.url, p.externalId ?? null, p.company.trim(), companyKey(cfg, p.company), p.title.trim(), p.location.trim(),
+      posted, p.jdText, p.salaryText ?? null, remote ? 1 : 0, status, reason, ts, ts);
+  }
+  return rep;
+}

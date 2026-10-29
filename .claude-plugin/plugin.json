@@ -1,0 +1,6 @@
+{
+  "name": "job-hunt-agent",
+  "version": "0.1.0",
+  "description": "Nightly job search: scouts, filter gate, honest fit scoring with a second reviewer, morning report, Google Sheet tracker. Never applies for you.",
+  "author": { "name": "Tushar Jain" }
+}

@@ -1,0 +1,9 @@
+node_modules/
+.DS_Store
+
+# Personal data: everything in config/ except the examples
+config/*
+!config/*.example.*
+
+# Local state: SQLite, inbox dumps, reports, logs
+data/

@@ -1,0 +1,19 @@
+{
+  "name": "job-hunt-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Nightly job search on Claude Code: scouts, filters, fit scoring, morning report, Google Sheet tracker.",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "test": "node --no-warnings=ExperimentalWarning --test 'tests/**/*.test.ts'",
+    "typecheck": "tsc --noEmit",
+    "jha": "node --no-warnings=ExperimentalWarning src/cli.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.5",
+    "typescript": "^5.9.3"
+  }
+}
