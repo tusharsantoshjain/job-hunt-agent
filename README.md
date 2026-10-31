@@ -8,25 +8,27 @@ Components share one SQLite file (`data/jobs.db`). Plain code does everything th
 
 | Part | Kind | Where |
 | --- | --- | --- |
-| Scouts (Indeed, careers pages) | Claude, connector calls | `skills/scout` |
+| Scouts (Indeed, careers pages) | Claude, connector calls; raw output saved verbatim and parsed by code | `skills/nightly`, `src/normalize.ts` |
 | Prefilter, normalizer (dedupe by company/title/city and by JD text, 30-day cutoff, 404/410 link check) | code | `src/normalize.ts` |
 | Company cache (MNC flag, ratings, salary, refreshed monthly) | code | `src/companies.ts` |
 | Filter gate (MNC, level, years, location, remote work authorization, salary, ratings) | code | `src/gate.ts` |
-| Fit judge + second reviewer | subagents | `agents/fit-judge.md`, `agents/fit-reviewer.md`, `skills/judge` |
+| Fit judge + second reviewer | subagents | `agents/fit-judge.md`, `agents/fit-reviewer.md`, `skills/nightly` step 7 |
 | Fit ingest, decisions | code | `src/fit.ts` |
 | Morning report | code | `src/report.ts` -> `data/reports/<day>.md` |
 | Review and Sheet sync | Claude + code planner | `skills/review`, `src/sheet.ts` |
-| Nightly run, launchd | code | `src/routine.ts` |
+| Run steps (plan, gate, fit ingest, report) | code | `src/routine.ts` |
 | Career profile from resume and vault | Claude | `skills/profile` -> `config/profile.md` |
 
-The TypeScript core cannot call claude.ai connectors (same limit as personal-ai). So connector skills write JSON into `data/` and call `bin/jha` to process it; the core never trusts that JSON without validating it.
+The TypeScript core cannot call claude.ai connectors. Claude fetches, saves the connector output verbatim under `data/inbox/raw/<day>/`, and `bin/jha` parses, filters and stores it. The core validates everything it reads.
 
-### Nightly run (`bin/jha nightly`, 02:17 via launchd)
-1. Writes `data/run/plan.json` (queries x cities + remote, careers pages due tonight).
-2. `claude -p /job-hunt-agent:scout`: Indeed searches, `jha prefilter`, details for new hits only, `jha ingest`, company facts for uncached companies, `jha companies-ingest`.
-3. Gate over new jobs. A job whose company has no data yet waits for the next night.
-4. `claude -p /job-hunt-agent:judge`: fit-judge scores batches of 5, fit-reviewer checks each and its score is final.
-5. Report and a macOS notification. Unscored candidates are retried the next night.
+### Nightly run: a Cowork scheduled task (22:40 IST)
+v1 used launchd + headless `claude -p`. That failed twice: the first run could not write its files but still reported success, and the 02:17 run had no Indeed connector. Now a Cowork scheduled task, tied to this Mac and the Developer folder, follows `skills/nightly/SKILL.md`. It has the connectors natively and runs `bin/jha` in the Cowork shell on the Mac. The Mac must be awake with the Claude app open at run time.
+
+1. `jha plan` -> Indeed searches saved as `search-NN.json` -> `jha hits` (parse + prefilter) -> details for new hits only -> `jha ingest <dir>`.
+2. Careers pages -> `jha ingest careers-<day>.json` -> `jha careers-done`.
+3. `jha companies-due` -> Indeed company data -> `jha companies-ingest`.
+4. `jha gate` -> fit-judge and fit-reviewer subagents in batches of 5 -> `jha fit-ingest`.
+5. `jha report` -> `data/reports/<day>.md`. Unscored candidates are retried the next run.
 
 ### Morning (`/job-hunt-agent:review`)
 Approve or reject each match with an optional reason (stored in `decisions`). Approved jobs are written to the MNC Pipeline tab: a company row with an empty Role is filled in place, otherwise a new row is added. Role links to the posting; Stage starts at "To apply". Only cells in the plan are written, so columns, formulas and dropdowns stay as they are.
@@ -40,17 +42,7 @@ Approve or reject each match with an optional reason (stored in `decisions`). Ap
 - Big tech excluded for now (`exclude_companies`). Up to 10 matches a night at fit 70+.
 
 ## Spike (step 0), 29 Oct 2026
-Checked from Cowork against the same claude.ai account:
-
-| Connector | Result |
-| --- | --- |
-| Indeed `search_jobs`, `get_job_details`, `get_company_data` | Works. JD text, posted date, India ratings and an all-levels average salary come back. Search URLs are short links that change per call, so dedupe does not use the URL. Some "Software Engineer II" posts ask 6+ years: the gate reads the JD, not just the title. |
-| Google Sheets `get_values`, `get_spreadsheet` | Works on `switch_plan_16_weeks`. Header is on row 4, data from row 5, dropdowns on Tier, Source and Stage. |
-| Gmail `search_threads` | Works (for the v2 inbox watcher). |
-
-personal-ai's routines already call claude.ai connectors from headless `claude -p`, so the nightly run uses the same pattern. Run `/job-hunt-agent:spike` once in Claude Code on the Mac to confirm the tool names there (`mcp__claude_ai_Indeed__*`).
-
-Fallbacks if a connector is missing in Claude Code: Sheets and Gmail through their REST APIs with an OAuth token in `config/` (gitignored); jobs through WebSearch on Naukri, Instahyre and LinkedIn.
+From Cowork: Indeed (`search_jobs`, `get_job_details`, `get_company_data`), Google Sheets and Gmail all work. Indeed short URLs change per call, so dedupe uses company/title/city plus the JD text. Some "Software Engineer II" posts ask 6+ years, so the gate reads the JD, not just the title. From launchd + `claude -p` on the Mac, connectors did not load: hence the Cowork scheduled task.
 
 ## Setup
 ```
@@ -59,22 +51,20 @@ npm install
 cp config/config.example.json config/config.json    # then edit
 bin/jha doctor                                       # must print "doctor: clean"
 npm test && npm run typecheck
-claude --plugin-dir . "/job-hunt-agent:spike"
-bin/jha nightly                                      # first run by hand
-bin/jha install                                      # nightly launchd job
+bin/jha uninstall                                    # once, removes the old v1 launchd job
 ```
-Interactive use: `/plugin marketplace add ~/Developer/job-hunt-agent`, then install `job-hunt-agent`.
+Then in Cowork: connect the Developer folder and create a scheduled task that requires this computer, with the prompt "Run the job-hunt-agent nightly skill" (it reads `skills/nightly/SKILL.md`). Morning review: ask Cowork to "review job matches" (`skills/review`). Claude Code also works: `/plugin marketplace add ~/Developer/job-hunt-agent`.
 
 ## Commands
-`bin/jha help` lists them: `nightly`, `prefilter`, `ingest`, `companies-due`, `companies-ingest`, `gate`, `pending`, `decide`, `sheet-plan`, `sheet-ack`, `status`, `doctor`, `install`, `uninstall`.
+`bin/jha help` lists them.
 
 ## Privacy
 - `config/` (except `*.example.*`) and `data/` are gitignored: resume, profile, thresholds, salary notes, the database and reports never get committed.
 - `redact_terms` replaces employer-internal names and ticket prefixes in the report, Sheet notes and logs.
-- The vault is read only by `/job-hunt-agent:profile`, and only the folders in `vault.folders`. The nightly run only compares file times to say when the profile is stale.
+- The vault is read only by `/job-hunt-agent:profile`, and only the folders in `vault.folders`. The report step only compares file times to say when the profile is stale.
 
 ## Roadmap
-- v1 (now): scouts, normalizer, company cache, gate, fit judge, Sheet writer, morning report, launchd.
+- v1 (now): scouts, normalizer, company cache, gate, fit judge, Sheet writer, morning report, Cowork scheduled task.
 - v2: past decisions as examples for the fit judge, resume-tailor for approved matches, Gmail inbox watcher proposing stage updates.
 - v3: weekly outcome analyst, interview-prep trigger on invites.
 Move on only once v1's matches are good.

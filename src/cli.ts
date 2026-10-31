@@ -1,33 +1,39 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadConfig } from './config.ts';
 import { companiesDue, seedFromSheet, upsertCompanies, type RawCompany } from './companies.ts';
 import { jobsWithStatus, openDb } from './db.ts';
 import { decide, pendingMatches } from './fit.ts';
-import { runGate } from './gate.ts';
-import { httpLinkCheck, ingestPostings, prefilter, type Hit, type RawPosting } from './normalize.ts';
-import { installNightly, nightly, paths, profileStale, realDeps, uninstallNightly } from './routine.ts';
+import { httpLinkCheck, ingestPostings, parseIndeedDetails, parseIndeedSearch, prefilter, type RawPosting } from './normalize.ts';
+import { buildPlan, fitStep, gateStep, markCareers, note, paths, profileStale, reportStep, uninstallNightly } from './routine.ts';
 import { ackSheet, planSheet, sheetCompanies } from './sheet.ts';
 
-const USAGE = `jha: job-hunt-agent core
+const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
 
-  nightly                          full run: scout (claude), gate, fit judge (claude), report
-  prefilter <hits.json>            which search hits need a details call (prints JSON)
-  ingest <postings.json>           normalize, dedupe, age and link check, store
-  companies-due                    companies of new jobs missing from the cache or older than the refresh window
+  plan                             write data/run/plan.json, start the day's notes
+  hits <dir>                       parse saved Indeed search results (search-*.json|md) and prefilter; prints what needs details
+  ingest <dir | postings.json>     dir: saved Indeed details (details-*.md|json); file: a JSON postings array
+  careers-done <company> ...       record careers pages checked tonight
+  companies-due                    companies of new jobs missing from the cache or past the refresh window
   companies-ingest <companies.json>
-  gate                             apply the match rules to new jobs
+  gate                             match rules over new jobs; writes data/run/candidates.json
+  fit-ingest                       read data/run/fit-reviewed-*.json
+  report                           write data/reports/<day>.md from the day's notes
+  note "<text>"                    add a line to the day's notes
   pending [--json]                 matches waiting for my decision
   decide <jobId> approve|reject ["reason"]
-  sheet-plan <sheet-rows.json>     plan Sheet writes for approved jobs (rows from the first data row, A..K)
+  sheet-plan <sheet-rows.json>     plan Sheet writes for approved jobs
   sheet-ack <plan.json>            mark the planned jobs synced
-  status                           job counts by status
-  doctor                           check config, data dir, profile
-  install | uninstall              nightly launchd job`;
+  status | doctor
+  uninstall                        remove the old v1 launchd job (run on the Mac)`;
 
 const readJson = <T>(f: string | undefined): T => {
   if (!f || !existsSync(f)) throw new Error(`file not found: ${f ?? '(none)'}`);
   return JSON.parse(readFileSync(f, 'utf8')) as T;
+};
+const filesIn = (dir: string | undefined, re: RegExp) => {
+  if (!dir || !existsSync(dir)) throw new Error(`folder not found: ${dir ?? '(none)'}`);
+  return readdirSync(dir).filter((f) => re.test(f)).sort().map((f) => join(dir, f));
 };
 const print = (v: unknown) => console.log(typeof v === 'string' ? v : JSON.stringify(v, null, 2));
 
@@ -37,16 +43,39 @@ async function main(argv: string[]) {
   const cfg = loadConfig();
   const db = openDb(paths(cfg).db);
   switch (cmd) {
-    case 'nightly': {
-      const r = nightly(cfg, db, realDeps());
-      return print(r.lines.join('\n'));
+    case 'plan': {
+      const p = buildPlan(cfg, new Date());
+      return print({ day: p.day, searches: p.searches.length, careers: p.careers, planFile: join(paths(cfg).run, 'plan.json') });
     }
-    case 'prefilter': {
-      const r = prefilter(cfg, db, readJson<Hit[]>(rest[0]));
-      return print({ keep: r.keep, skipped: r.skipped });
+    case 'hits': {
+      const files = filesIn(rest[0], /^search-.*\.(json|md)$/);
+      const hits = files.flatMap((f) => parseIndeedSearch(readFileSync(f, 'utf8')));
+      const r = prefilter(cfg, db, hits);
+      note(cfg, `scout: ${files.length} searches, ${hits.length} hits, ${r.keep.length} need details`);
+      return print({ hits: hits.length, skipped: r.skipped, keep: r.keep.map((h) => ({ externalId: h.externalId, company: h.company, title: h.title, location: h.location })) });
     }
-    case 'ingest':
-      return print(await ingestPostings(cfg, db, readJson<RawPosting[]>(rest[0]), httpLinkCheck));
+    case 'ingest': {
+      const src = rest[0];
+      let postings: RawPosting[];
+      let bad = 0;
+      if (src && existsSync(src) && statSync(src).isDirectory()) {
+        postings = [];
+        for (const f of filesIn(src, /^details-.*\.(json|md)$/)) { const p = parseIndeedDetails(readFileSync(f, 'utf8')); if (p) postings.push(p); else bad++; }
+      } else postings = readJson<RawPosting[]>(src);
+      const r = await ingestPostings(cfg, db, postings, httpLinkCheck);
+      note(cfg, `ingest ${src?.split('/').at(-1)}: ${r.added} new, ${r.duplicate} duplicate, ${r.stale} stale, ${r.dead} dead, ${r.invalid + bad} unreadable`);
+      return print({ ...r, unparsed: bad });
+    }
+    case 'careers-done':
+      markCareers(cfg, rest);
+      return print(`marked ${rest.length}`);
+    case 'note':
+      note(cfg, rest.join(' '));
+      return print('noted');
+    case 'fit-ingest':
+      return print(fitStep(cfg, db));
+    case 'report':
+      return print(reportStep(cfg, db).file);
     case 'companies-due': {
       const names = jobsWithStatus(db, 'new').map((j) => j.company);
       return print(companiesDue(cfg, db, names));
@@ -54,7 +83,7 @@ async function main(argv: string[]) {
     case 'companies-ingest':
       return print(upsertCompanies(cfg, db, readJson<RawCompany[]>(rest[0])));
     case 'gate':
-      return print(runGate(cfg, db));
+      return print(gateStep(cfg, db));
     case 'pending': {
       const m = pendingMatches(cfg, db);
       if (rest.includes('--json')) return print(m.map(({ jd_text: _jd, fit_json: _f, ...j }) => j));
@@ -87,10 +116,8 @@ async function main(argv: string[]) {
       ].filter(Boolean);
       return print(issues.length ? `doctor:\n- ${issues.join('\n- ')}` : 'doctor: clean');
     }
-    case 'install':
-      return print(installNightly(cfg));
     case 'uninstall':
-      return print(uninstallNightly(cfg));
+      return print(uninstallNightly());
     default:
       throw new Error(`unknown command ${cmd}\n\n${USAGE}`);
   }

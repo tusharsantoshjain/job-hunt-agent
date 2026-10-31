@@ -7,7 +7,7 @@ import { decide, ingestFit, pendingMatches, type FitResult } from '../src/fit.ts
 import { runGate } from '../src/gate.ts';
 import { ingestPostings } from '../src/normalize.ts';
 import { renderReport } from '../src/report.ts';
-import { buildPlan, nightly, paths, type Exec } from '../src/routine.ts';
+import { buildPlan, fitStep, gateStep, markCareers, note, paths, reportStep } from '../src/routine.ts';
 import { scrub } from '../src/scrub.ts';
 import { ackSheet, planSheet, roleCell } from '../src/sheet.ts';
 import { memDb, NOW, okLink, posting, testConfig } from './helpers.ts';
@@ -90,32 +90,30 @@ test('report lists matches with links and the night summary', async () => {
   assert.match(md, /- gate: 2 candidates/);
 });
 
-test('buildPlan rotates careers pages, oldest first', () => {
+test('buildPlan rotates careers pages, oldest first, only after markCareers', () => {
   const cfg = testConfig((c) => { c.search.careers_pages = { A: 'https://a', B: 'https://b', C: 'https://c' }; c.search.careers_pages_per_night = 2; });
   const p = buildPlan(cfg, NOW);
   assert.equal(p.searches.length, cfg.search.queries.length * (cfg.search.cities.length + 1));
   assert.deepEqual(p.careers.map((c) => c.company), ['A', 'B']);
+  assert.deepEqual(buildPlan(cfg, NOW).careers.map((c) => c.company), ['A', 'B']);
+  markCareers(cfg, ['A', 'B'], NOW);
+  assert.deepEqual(buildPlan(cfg, NOW).careers.map((c) => c.company)[0], 'C');
 });
 
-test('nightly runs scout, gate, judge and writes the report', async () => {
+test('run steps: plan, gate, fit, report', async () => {
   const { cfg, db } = await twoCandidates();
-  // Candidates already exist from the gate; reset them to "new" so the nightly gate sees them.
   db.exec("UPDATE jobs SET status = 'new'");
-  const calls: string[] = [];
-  const exec: Exec = (cmd, args) => {
-    const skill = args[1]!;
-    calls.push(`${cmd} ${skill}`);
-    if (skill.endsWith(':judge')) {
-      const cands = JSON.parse(readFileSync(join(paths(cfg).run, 'candidates.json'), 'utf8')) as { jobId: number }[];
-      writeFileSync(join(paths(cfg).run, 'fit-reviewed-1.json'), JSON.stringify(cands.map((c) => fit(c.jobId, 82))));
-    }
-    return { code: 0, stdout: 'done: 2 postings', stderr: '' };
-  };
-  const notes: string[] = [];
-  const r = nightly(cfg, db, { exec, now: NOW, notify: (_t, x) => notes.push(x) });
-  assert.deepEqual(calls, ['claude /job-hunt-agent:scout', 'claude /job-hunt-agent:judge']);
-  assert.match(r.lines.join('\n'), /fit: 2 matches, 0 weak/);
-  assert.ok(existsSync(join(paths(cfg).reports, '2026-10-29.md')));
-  assert.match(notes[0]!, /2 match/);
-  assert.match(r.lines.at(-1)!, /career profile/);
+  buildPlan(cfg, NOW);
+  note(cfg, 'scout: 2 new postings', NOW);
+  const g = gateStep(cfg, db, NOW);
+  assert.equal(g.toJudge, 2);
+  const cands = JSON.parse(readFileSync(g.candidatesFile, 'utf8')) as { jobId: number }[];
+  writeFileSync(join(paths(cfg).run, 'fit-reviewed-1.json'), JSON.stringify([fit(cands[0]!.jobId, 82)]));
+  const f = fitStep(cfg, db, NOW);
+  assert.equal(f.match, 1);
+  assert.equal(f.unscored, 1);
+  const r = reportStep(cfg, db, NOW);
+  assert.ok(existsSync(r.file));
+  assert.match(r.report, /- scout: 2 new postings\n- gate: 2 candidates\n- fit: 1 matches, 0 weak; 1 candidate\(s\) not scored/);
+  assert.match(r.report, /career profile/);
 });
