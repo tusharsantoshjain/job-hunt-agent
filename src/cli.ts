@@ -4,17 +4,17 @@ import { loadConfig } from './config.ts';
 import { companiesDue, seedFromSheet, upsertCompanies, type RawCompany } from './companies.ts';
 import { jobsWithStatus, openDb } from './db.ts';
 import { decide, pendingMatches } from './fit.ts';
-import { httpLinkCheck, ingestPostings, parseIndeedDetails, parseIndeedSearch, prefilter, type RawPosting } from './normalize.ts';
+import { httpLinkCheck, ingestPostings, parseIndeedDetails, parseIndeedSearch, prefilter, type Hit, type RawPosting } from './normalize.ts';
 import { buildPlan, fitStep, gateStep, markCareers, note, paths, profileStale, reportStep, uninstallNightly } from './routine.ts';
 import { ackSheet, planSheet, sheetCompanies } from './sheet.ts';
 
 const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
 
   plan                             write data/run/plan.json, start the day's notes
-  hits <dir>                       parse saved Indeed search results (search-*.json|md) and prefilter; prints what needs details
+  hits <dir> [--final]             parse saved Indeed results (search-*.json|md) and browser hits (web-*.json), prefilter; prints what needs details
   ingest <dir | postings.json>     dir: saved Indeed details (details-*.md|json); file: a JSON postings array
   careers-done <company> ...       record careers pages checked tonight
-  companies-due                    companies of new jobs missing from the cache or past the refresh window
+  companies-due                    companies of new jobs and kept hits missing from the cache or past the refresh window
   companies-ingest <companies.json>
   gate                             match rules over new jobs; writes data/run/candidates.json
   fit-ingest                       read data/run/fit-reviewed-*.json
@@ -49,10 +49,12 @@ async function main(argv: string[]) {
     }
     case 'hits': {
       const files = filesIn(rest[0], /^search-.*\.(json|md)$/);
-      const hits = files.flatMap((f) => parseIndeedSearch(readFileSync(f, 'utf8')));
+      const webFiles = filesIn(rest[0], /^web-.*\.json$/);
+      const hits = [...files.flatMap((f) => parseIndeedSearch(readFileSync(f, 'utf8'))), ...webFiles.flatMap((f) => readJson<Hit[]>(f))];
       const r = prefilter(cfg, db, hits);
-      note(cfg, `scout: ${files.length} searches, ${hits.length} hits, ${r.keep.length} need details`);
-      return print({ hits: hits.length, skipped: r.skipped, keep: r.keep.map((h) => ({ externalId: h.externalId, company: h.company, title: h.title, location: h.location })) });
+      writeFileSync(join(paths(cfg).run, 'hits-keep.json'), JSON.stringify(r.keep, null, 2));
+      if (rest.includes('--final')) note(cfg, `scout: ${files.length} Indeed searches, ${webFiles.length} web source files, ${hits.length} hits, ${r.keep.length} need details`);
+      return print({ hits: hits.length, skipped: r.skipped, keep: r.keep.map((h) => ({ source: h.source, externalId: h.externalId, url: h.source === 'indeed' ? undefined : h.url, company: h.company, title: h.title, location: h.location })) });
     }
     case 'ingest': {
       const src = rest[0];
@@ -77,7 +79,8 @@ async function main(argv: string[]) {
     case 'report':
       return print(reportStep(cfg, db).file);
     case 'companies-due': {
-      const names = jobsWithStatus(db, 'new').map((j) => j.company);
+      const kept = join(paths(cfg).run, 'hits-keep.json');
+      const names = [...jobsWithStatus(db, 'new').map((j) => j.company), ...(existsSync(kept) ? readJson<{ company: string }[]>(kept).map((h) => h.company) : [])];
       return print(companiesDue(cfg, db, names));
     }
     case 'companies-ingest':

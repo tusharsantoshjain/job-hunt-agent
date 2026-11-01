@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Config } from './config.ts';
+import { myYears, type Config } from './config.ts';
 import { getCompany, jobsWithStatus, type CompanyRow, type JobRow } from './db.ts';
 import { cityOf, companyKey } from './normalize.ts';
 
@@ -25,7 +25,7 @@ export function locationProblem(cfg: Config, location: string, jd: string): stri
   return null;
 }
 
-/** Year requirements in a JD, e.g. "6+ years", "2-4 yrs", "3 to 5 years". */
+/** Year requirements in a JD or a card, e.g. "6+ years", "2-4 yrs", "3 to 5 years", "1-3 Yrs". */
 export function yearsAsked(jd: string): { lo: number; hi: number | null }[] {
   const out: { lo: number; hi: number | null }[] = [];
   const re = /(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*(\d{1,2}))?\s*\+?\s*(?:years?|yrs?)(?!\s*old)/gi;
@@ -36,12 +36,13 @@ export function yearsAsked(jd: string): { lo: number; hi: number | null }[] {
   return out;
 }
 
-export function yearsProblem(cfg: Config, jd: string): string | null {
+export function yearsProblem(cfg: Config, jd: string, now = new Date()): string | null {
   const asks = yearsAsked(jd);
   if (!asks.length) return null;
   // The strictest requirement decides: "6+ years of Java, 2+ years of React" is a 6-year role.
   const lo = Math.max(...asks.map((a) => a.lo));
-  if (lo > cfg.filters.max_years) return `asks ${lo}+ years`;
+  const mine = myYears(cfg, now);
+  if (lo > mine) return `asks ${lo}+ years (I have ${mine})`;
   const min = cfg.filters.min_years;
   if (asks.every((a) => a.lo < min && (a.hi ?? a.lo) <= min)) return 'fresher role';
   return null;
@@ -61,9 +62,28 @@ export function salaryMaxLpa(text: string | null | undefined): number | null {
   return lpa >= 0.5 && lpa < 500 ? Math.round(lpa * 10) / 10 : null;
 }
 
+/**
+ * Company-level rules, usable before any JD is fetched: MNC, ratings, and pay evidence that does not depend on the posting.
+ * shortcut: a posting with a published salary above the floor is still skipped when the company average is below it; rare on Indeed India.
+ */
+export function companyProblem(cfg: Config, co: CompanyRow): string | null {
+  const f = cfg.filters;
+  const mnc = typeof f.mnc_overrides[co.name] === 'boolean' ? f.mnc_overrides[co.name] : co.mnc === null ? null : co.mnc === 1;
+  if (mnc === null) return 'MNC status unknown';
+  if (!mnc) return 'not an MNC or large listed product company';
+  if (co.rating_overall !== null && co.rating_overall < f.rating_overall_min) return `Indeed rating ${co.rating_overall} < ${f.rating_overall_min}`;
+  if (co.rating_wlb !== null && co.rating_wlb < f.rating_wlb_min) return `Indeed work-life balance ${co.rating_wlb} < ${f.rating_wlb_min}`;
+  // Companies I track in my Sheet are my call: missing ratings only flag them.
+  if ((co.rating_overall === null || co.rating_wlb === null) && f.require_ratings && !co.pinned) return 'no Indeed ratings';
+  const manual = Object.entries(f.salary_2y_lpa).find(([name]) => companyKey(cfg, name) === co.key)?.[1];
+  if (typeof manual === 'number' && manual < f.salary_floor_lpa) return `2-year pay ${manual} LPA (my note) is under ${f.salary_floor_lpa} LPA`;
+  if (typeof manual !== 'number' && co.salary_avg_lpa !== null && co.salary_avg_lpa < f.salary_floor_lpa) return `Indeed all-levels average ${co.salary_avg_lpa} LPA is under ${f.salary_floor_lpa} LPA`;
+  return null;
+}
+
 export interface Verdict { pass: boolean; reason: string | null; flags: string[] }
 
-export function evaluate(cfg: Config, job: JobRow, co: CompanyRow): Verdict {
+export function evaluate(cfg: Config, job: JobRow, co: CompanyRow, now = new Date()): Verdict {
   const f = cfg.filters;
   const flags: string[] = [];
   const fail = (reason: string): Verdict => ({ pass: false, reason, flags });
@@ -76,8 +96,10 @@ export function evaluate(cfg: Config, job: JobRow, co: CompanyRow): Verdict {
   if (t) return fail(t);
   const l = locationProblem(cfg, job.location, job.jd_text);
   if (l) return fail(l);
-  const y = yearsProblem(cfg, job.jd_text);
-  if (y) return fail(y);
+  const y = yearsProblem(cfg, job.jd_text, now);
+  // SDE-1 roles are in scope; a 0-1 year JD is a fit question for the judge, not a filter.
+  if (y === 'fresher role') flags.push('fresher-level JD');
+  else if (y) return fail(y);
 
   const manual = Object.entries(f.salary_2y_lpa).find(([name]) => companyKey(cfg, name) === key)?.[1];
   const posted = salaryMaxLpa(job.salary_text);
@@ -88,7 +110,7 @@ export function evaluate(cfg: Config, job: JobRow, co: CompanyRow): Verdict {
   else flags.push('salary unverified');
 
   if (co.rating_overall === null || co.rating_wlb === null) {
-    if (f.require_ratings) return fail('no Indeed ratings');
+    if (f.require_ratings && !co.pinned) return fail('no Indeed ratings');
     flags.push('ratings unknown');
   } else if (co.rating_overall < f.rating_overall_min) return fail(`Indeed rating ${co.rating_overall} < ${f.rating_overall_min}`);
   else if (co.rating_wlb < f.rating_wlb_min) return fail(`Indeed work-life balance ${co.rating_wlb} < ${f.rating_wlb_min}`);
@@ -105,7 +127,7 @@ export function runGate(cfg: Config, db: DatabaseSync, now = new Date()): GateRe
   for (const job of jobsWithStatus(db, 'new')) {
     const co = getCompany(db, job.company_key);
     if (!co?.checked_at) { rep.waiting++; continue; }
-    const v = evaluate(cfg, job, co);
+    const v = evaluate(cfg, job, co, now);
     upd.run(v.pass ? 'candidate' : 'filtered', v.reason, JSON.stringify(v.flags), now.toISOString(), job.id);
     if (v.pass) rep.candidates++;
     else { const k = v.reason!.replace(/[\d.]+/g, 'N'); rep.filtered[k] = (rep.filtered[k] ?? 0) + 1; }

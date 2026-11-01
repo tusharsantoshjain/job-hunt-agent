@@ -25,7 +25,7 @@ export interface Config {
     rating_wlb_min: number;
     require_ratings: boolean;
     min_years: number;
-    max_years: number;
+    experience_since: string; // "YYYY-MM" I started working; years asked above my experience are filtered
     min_employees: number;
     exclude_companies: string[];
     company_aliases: Record<string, string>;
@@ -35,14 +35,22 @@ export interface Config {
   fit: { min_score: number; max_matches_per_night: number };
   company_refresh_days: number;
   sheet: { spreadsheet_id: string; tab: string; first_data_row: number; tiers: string[] };
+  web?: { source: string; url: string; terms: string[]; cities?: Record<string, string> }[];
   redact_terms: string[];
   nightly: { hour: number; minute: number };
 }
 
 const NUMS: [keyof Config['filters'], number, number][] = [
   ['max_age_days', 1, 365], ['salary_floor_lpa', 0, 200], ['rating_overall_min', 0, 5], ['rating_wlb_min', 0, 5],
-  ['min_years', 0, 30], ['max_years', 0, 30], ['min_employees', 0, 1e7],
+  ['min_years', 0, 30], ['min_employees', 0, 1e7],
 ];
+
+/** My experience in years, to the nearest half year, from filters.experience_since. */
+export function myYears(cfg: Pick<Config, 'filters'>, now = new Date()): number {
+  const [y, m] = cfg.filters.experience_since.split('-').map(Number) as [number, number];
+  const months = (now.getUTCFullYear() - y) * 12 + (now.getUTCMonth() + 1 - m);
+  return Math.max(0, Math.round((months / 12) * 2) / 2);
+}
 
 export function parseConfig(raw: unknown, repo = REPO): Config {
   const c = raw as Config;
@@ -54,6 +62,7 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
     const v = c.filters?.[k];
     if (typeof v !== 'number' || v < lo || v > hi) errs.push(`filters.${k} must be a number in ${lo}..${hi}`);
   }
+  if (!/^\d{4}-\d{2}$/.test(c.filters?.experience_since ?? '')) errs.push('filters.experience_since must be "YYYY-MM"');
   if (typeof c.fit?.min_score !== 'number' || typeof c.fit?.max_matches_per_night !== 'number') errs.push('fit.min_score and fit.max_matches_per_night are required');
   if (!c.sheet?.spreadsheet_id || !c.sheet?.tab) errs.push('sheet.spreadsheet_id and sheet.tab are required');
   if (errs.length) throw new Error(`config invalid:\n- ${errs.join('\n- ')}`);

@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { upsertCompanies } from '../src/companies.ts';
 import { cityOf, companyKey, ingestPostings, parsePosted, prefilter } from '../src/normalize.ts';
 import { memDb, NOW, okLink, posting, testConfig } from './helpers.ts';
 
@@ -7,7 +8,10 @@ test('parsePosted handles Indeed, short and ISO dates', () => {
   assert.equal(parsePosted('October 01, 2026'), '2026-10-01');
   assert.equal(parsePosted('1 Oct 2026'), '2026-10-01');
   assert.equal(parsePosted('2026-09-15T10:00:00Z'), '2026-09-15');
-  assert.equal(parsePosted('3 days ago'), null);
+  assert.equal(parsePosted('3 days ago', NOW), '2026-10-26');
+  assert.equal(parsePosted('3+ weeks ago', NOW), '2026-10-08');
+  assert.equal(parsePosted('Today', NOW), '2026-10-29');
+  assert.equal(parsePosted('Few days ago'), null);
   assert.equal(parsePosted(null), null);
 });
 
@@ -60,4 +64,38 @@ test('prefilter skips known, old, excluded, senior and out-of-area hits', async 
   ], NOW);
   assert.deepEqual(keep.map((h) => h.company), ['Citi']);
   assert.deepEqual(skipped, { known: 2, 'excluded company': 1, 'title level': 1, 'older than max_age_days': 1, location: 1 });
+});
+
+test('prefilter skips hits whose cached company fails the company rules', () => {
+  const cfg = testConfig();
+  const db = memDb();
+  upsertCompanies(cfg, db, [
+    { name: 'Smallco', hqCountry: 'IN', employees: '51 to 200', ratingOverall: 4.5, ratingWlb: 4.5 },
+    { name: 'Goodco', hqCountry: 'US', employees: '10,000+', ratingOverall: 4, ratingWlb: 4 },
+  ], NOW);
+  const base = { source: 'indeed', url: 'https://x', location: 'Pune', postedAt: 'October 20, 2026', title: 'Software Engineer II' };
+  const { keep, skipped } = prefilter(cfg, db, [{ ...base, company: 'Smallco' }, { ...base, company: 'Goodco' }, { ...base, company: 'Uncached' }], NOW);
+  assert.deepEqual(keep.map((h) => h.company), ['Goodco', 'Uncached']);
+  assert.deepEqual(skipped, { 'company fails filters': 1 });
+});
+
+test('prefilter drops browser hits whose card asks more years than mine', () => {
+  const cfg = testConfig();
+  const db = memDb();
+  const base = { source: 'naukri', url: 'https://x', location: 'Pune', postedAt: null, company: 'Goodco' };
+  const { keep, skipped } = prefilter(cfg, db, [
+    { ...base, url: 'https://x/1', title: 'Software Engineer', experience: '1-3 Yrs' },
+    { ...base, url: 'https://x/2', title: 'Java Developer', experience: '4-8 Yrs' },
+    { ...base, url: 'https://x/3', title: 'Backend Developer' },
+  ], NOW);
+  assert.deepEqual(keep.map((h) => h.title), ['Software Engineer', 'Backend Developer']);
+  assert.deepEqual(skipped, { 'asks more years than mine': 1 });
+});
+
+test('browser sources are keyed by URL, so same-title postings at one company stay apart', () => {
+  const cfg = testConfig();
+  const db = memDb();
+  const base = { source: 'naukri', location: 'Bengaluru', postedAt: '1 day ago', company: 'Cisco', title: 'Software Engineer', experience: '1-3 Yrs' };
+  const { keep } = prefilter(cfg, db, [{ ...base, url: 'https://www.naukri.com/a-1' }, { ...base, url: 'https://www.naukri.com/a-2' }, { ...base, url: 'https://www.naukri.com/a-2?src=x' }], NOW);
+  assert.equal(keep.length, 2);
 });

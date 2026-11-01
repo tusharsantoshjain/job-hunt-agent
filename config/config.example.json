@@ -20,7 +20,7 @@
     "rating_wlb_min": 3.5,
     "require_ratings": true,
     "min_years": 1,
-    "max_years": 4,
+    "experience_since": "2024-11",
     "min_employees": 1000,
     "exclude_companies": ["Google", "Microsoft", "Amazon", "Meta", "Apple"],
     "company_aliases": { "Telstra Business Technology Centre Perth South": "Telstra" },
@@ -38,6 +38,13 @@
     "first_data_row": 5,
     "tiers": ["Product MNC", "GCC / bank", "Enterprise MNC", "Remote US"]
   },
+  "web": [
+    { "source": "naukri", "url": "https://www.naukri.com/{q}-jobs-in-{city}?experience={years}", "terms": ["software-engineer", "full-stack-developer"],
+      "cities": { "Bengaluru": "bengaluru", "Hyderabad": "hyderabad", "Pune": "pune", "Gurugram": "gurugram", "Noida": "noida" } },
+    { "source": "linkedin", "url": "https://in.linkedin.com/jobs/search?keywords={q}&location={city}&f_E=2%2C3&f_TPR=r2592000", "terms": ["Software Engineer II", "Full Stack Engineer"] },
+    { "source": "instahyre", "url": "https://www.instahyre.com/search-jobs/?skills={q}&locations={city}&years={years}", "terms": ["Node.js", "Java", "Angular"],
+      "cities": { "Bengaluru": "Bangalore", "Hyderabad": "Hyderabad", "Pune": "Pune", "Gurugram": "Gurgaon", "Noida": "Noida" } }
+  ],
   "redact_terms": ["internal-project-name", "TICKET-"],
   "nightly": { "hour": 2, "minute": 17 }
 }

@@ -8,7 +8,7 @@ Components share one SQLite file (`data/jobs.db`). Plain code does everything th
 
 | Part | Kind | Where |
 | --- | --- | --- |
-| Scouts (Indeed, careers pages) | Claude, connector calls; raw output saved verbatim and parsed by code | `skills/nightly`, `src/normalize.ts` |
+| Scouts (Indeed connector; Naukri, LinkedIn Jobs, Instahyre and careers pages in the built-in browser) | Claude; raw output saved and parsed by code | `skills/nightly`, `src/normalize.ts` |
 | Prefilter, normalizer (dedupe by company/title/city and by JD text, 30-day cutoff, 404/410 link check) | code | `src/normalize.ts` |
 | Company cache (MNC flag, ratings, salary, refreshed monthly) | code | `src/companies.ts` |
 | Filter gate (MNC, level, years, location, remote work authorization, salary, ratings) | code | `src/gate.ts` |
@@ -37,7 +37,7 @@ Approve or reject each match with an optional reason (stored in `decisions`). Ap
 - MNC: foreign HQ with 1000+ employees, or an Indian company that is listed with 5000+. Companies already in my Sheet count as MNC by my call. `mnc_overrides` wins.
 - Pay: 12 LPA or more at 2 to 3 years. Order of evidence: my own note in `salary_2y_lpa`, then the posted salary, then the Indeed India average for Software Engineer. That average covers all levels, so it can only rule a company out; above the floor the job is marked "salary unverified".
 - Indeed rating 3.8+ overall and 3.5+ work-life balance. No ratings means filtered (`require_ratings`).
-- Level: titles with Lead, Senior, Sr, Staff, Principal, AVP, III and similar are skipped; the strictest years requirement in the JD must be 4 or less.
+- Level: titles with Lead, Senior, Sr, Staff, Principal, AVP, III and similar are skipped. The strictest years requirement (JD, or the card on Naukri) must not exceed my experience, computed from `filters.experience_since` to the nearest half year, so it grows on its own. 0-1 year SDE-1 roles are flagged, not dropped.
 - Remote roles must not need US (or other non-India) work authorization.
 - Big tech excluded for now (`exclude_companies`). Up to 10 matches a night at fit 70+.
 
@@ -73,3 +73,4 @@ Move on only once v1's matches are good.
 - Indian MNC detection needs `listed` from the scout; product vs services is left to the salary rule and the fit judge.
 - Years parsing reads phrases like "3-5 years"; an unrelated "for 5 years we have..." can cause a false skip.
 - Dice and ZipRecruiter (remote roles open globally) are not wired in v1.
+- Naukri, LinkedIn and Instahyre block the cloud fetcher, so they run in the built-in browser on the Mac, signed out and read-only. A sign-in wall or CAPTCHA skips that source for the night.

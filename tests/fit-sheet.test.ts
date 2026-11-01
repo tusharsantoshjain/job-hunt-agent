@@ -95,6 +95,9 @@ test('buildPlan rotates careers pages, oldest first, only after markCareers', ()
   const p = buildPlan(cfg, NOW);
   assert.equal(p.searches.length, cfg.search.queries.length * (cfg.search.cities.length + 1));
   assert.deepEqual(p.careers.map((c) => c.company), ['A', 'B']);
+  assert.equal(p.my_years, 2);
+  assert.ok(p.web.some((w) => w.url === 'https://www.naukri.com/software-engineer-jobs-in-bengaluru?experience=2'));
+  assert.ok(p.web.some((w) => w.url.includes('instahyre.com/search-jobs/?skills=Node.js&locations=Gurgaon&years=2')));
   assert.deepEqual(buildPlan(cfg, NOW).careers.map((c) => c.company), ['A', 'B']);
   markCareers(cfg, ['A', 'B'], NOW);
   assert.deepEqual(buildPlan(cfg, NOW).careers.map((c) => c.company)[0], 'C');

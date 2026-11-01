@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
-import { locationProblem, titleProblem } from './gate.ts';
+import { getCompany } from './db.ts';
+import { companyProblem, locationProblem, titleProblem, yearsProblem } from './gate.ts';
 
 /** A search result before details are fetched. Written by the scout skill. */
-export interface Hit { source: string; url: string; company: string; title: string; location: string; postedAt?: string | null; externalId?: string | null }
+export interface Hit { source: string; url: string; company: string; title: string; location: string; postedAt?: string | null; externalId?: string | null; experience?: string | null }
 /** A posting with its JD. Written by the scout skill into data/inbox/postings-*.json. */
 export interface RawPosting extends Hit { jdText: string; salaryText?: string | null; remote?: boolean }
 
@@ -23,16 +24,24 @@ export function cityOf(cfg: Config, location: string): string | null {
 }
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
-export const jobKey = (cfg: Config, p: Hit) => `${companyKey(cfg, p.company)}|${norm(p.title)}|${cityOf(cfg, p.location) ?? norm(p.location)}`;
+// Indeed short links change on every call, so Indeed jobs are keyed by company/title/city. Other sources have stable URLs:
+// keying them by URL keeps five different "Software Engineer" postings at one company apart.
+export const jobKey = (cfg: Config, p: Hit) =>
+  p.source === 'indeed' ? `${companyKey(cfg, p.company)}|${norm(p.title)}|${cityOf(cfg, p.location) ?? norm(p.location)}` : `${p.source}|${p.url.split('?')[0]}`;
 // Same JD reposted under another company label or URL is the same job.
 export const jdHash = (jd: string) => (jd.trim().length < 200 ? null : createHash('sha1').update(norm(jd).slice(0, 1500)).digest('hex'));
 
 const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 
-/** ISO "2026-10-01", "October 01, 2026", "1 Oct 2026" -> "2026-10-01"; anything else -> null. */
-export function parsePosted(s: string | null | undefined): string | null {
+/** ISO "2026-10-01", "October 01, 2026", "1 Oct 2026", "3 days ago", "3+ weeks ago", "Today" -> "2026-10-01"; anything else -> null. */
+export function parsePosted(s: string | null | undefined, now = new Date()): string | null {
   if (!s) return null;
   const t = s.trim();
+  const rel = t.match(/^(\d+)\+?\s*(day|week|month)s?\s+ago$/i);
+  if (rel || /^(today|just now|few hours ago|\d+\+?\s*hours?\s+ago)$/i.test(t)) {
+    const days = rel ? +rel[1]! * ({ day: 1, week: 7, month: 30 } as Record<string, number>)[rel[2]!.toLowerCase()]! : 0;
+    return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
+  }
   if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
   let m = t.match(/^([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/) ?? null;
   let y: number, mo: number | undefined, d: number;
@@ -45,7 +54,7 @@ export function parsePosted(s: string | null | undefined): string | null {
 
 export const ageDays = (posted: string, now: Date) => Math.floor((now.getTime() - Date.parse(`${posted}T00:00:00Z`)) / 86_400_000);
 
-/** Which hits are worth a details call: new, recent, title and location plausible, company not excluded. */
+/** Which hits are worth a details call: new, recent, title and location plausible, company not excluded or failing the company rules. */
 export function prefilter(cfg: Config, db: DatabaseSync, hits: Hit[], now = new Date()): { keep: Hit[]; skipped: Record<string, number> } {
   const keep: Hit[] = [];
   const skipped: Record<string, number> = {};
@@ -55,13 +64,18 @@ export function prefilter(cfg: Config, db: DatabaseSync, hits: Hit[], now = new 
   const seen = new Set<string>();
   for (const h of hits) {
     const key = jobKey(cfg, h);
-    const posted = parsePosted(h.postedAt);
+    const posted = parsePosted(h.postedAt, now);
     if (seen.has(key) || known.get(key)) skip('known');
     else if (posted && ageDays(posted, now) > cfg.filters.max_age_days) skip('older than max_age_days');
     else if (excluded.has(companyKey(cfg, h.company))) skip('excluded company');
     else if (titleProblem(h.title)) skip('title level');
     else if (locationProblem(cfg, h.location, '')) skip('location');
-    else keep.push(h);
+    else if (h.experience && yearsProblem(cfg, h.experience, now)?.startsWith('asks')) skip('asks more years than mine');
+    else {
+      const co = getCompany(db, companyKey(cfg, h.company));
+      if (co?.checked_at && companyProblem(cfg, co)) skip('company fails filters');
+      else keep.push(h);
+    }
     seen.add(key);
   }
   return { keep, skipped };
@@ -95,7 +109,7 @@ export async function ingestPostings(cfg: Config, db: DatabaseSync, postings: Ra
     const key = jobKey(cfg, p);
     const hash = jdHash(p.jdText);
     if (byKey.get(key) || (hash && byHash.get(hash))) { rep.duplicate++; continue; }
-    const posted = parsePosted(p.postedAt);
+    const posted = parsePosted(p.postedAt, now);
     let status: 'new' | 'stale' | 'dead' = 'new';
     let reason: string | null = null;
     if (posted && ageDays(posted, now) > cfg.filters.max_age_days) { status = 'stale'; reason = `posted ${posted}`; rep.stale++; }

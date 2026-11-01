@@ -1,9 +1,9 @@
 import { spawnSync } from 'node:child_process';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Config } from './config.ts';
+import { myYears, type Config } from './config.ts';
 import { candidatesFor, ingestFit, type FitResult } from './fit.ts';
 import { runGate } from './gate.ts';
 import { renderReport } from './report.ts';
@@ -46,10 +46,22 @@ export function buildPlan(cfg: Config, now: Date) {
     .sort(([a], [b]) => (checked[a] ?? '').localeCompare(checked[b] ?? ''))
     .slice(0, s.careers_pages_per_night)
     .map(([company, url]) => ({ company, url }));
-  const plan = { day: day(now), searches, careers, max_age_days: cfg.filters.max_age_days };
+  // Browser sources (Naukri, LinkedIn, Instahyre): one search page per term and city.
+  const years = Math.floor(myYears(cfg, now));
+  const web = (cfg.web ?? []).flatMap((w) => w.terms.flatMap((t) => s.cities.map((c) => ({
+    source: w.source,
+    url: w.url.replace('{q}', encodeURIComponent(t)).replace('{city}', encodeURIComponent(w.cities?.[c] ?? c)).replace('{years}', String(years)),
+  }))));
+  const plan = { day: day(now), my_years: myYears(cfg, now), searches, web, careers, max_age_days: cfg.filters.max_age_days };
   writeFileSync(join(paths(cfg).run, 'plan.json'), JSON.stringify(plan, null, 2));
-  rmSync(notesFile(cfg, now), { force: true });
-  for (const f of readdirSync(paths(cfg).run)) if (/^(fit-(judged|reviewed)|batch)-.*\.json$/.test(f)) rmSync(join(paths(cfg).run, f));
+  writeFileSync(notesFile(cfg, now), '');
+  // Moved, not deleted: the Cowork shell on the Mac may not delete files in the connected folder.
+  const old = join(paths(cfg).run, 'old', now.toISOString().replace(/[:.]/g, '-'));
+  for (const f of readdirSync(paths(cfg).run)) {
+    if (!/^(fit-(judged|reviewed)-.*|batch-.*|hits-keep)\.json$/.test(f)) continue;
+    mkdirSync(old, { recursive: true });
+    renameSync(join(paths(cfg).run, f), join(old, f));
+  }
   return plan;
 }
 

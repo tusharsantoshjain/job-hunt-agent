@@ -19,15 +19,18 @@ test('titleProblem', () => {
   assert.match(titleProblem('Business Analyst')!, /not a software/);
 });
 
-test('yearsProblem uses the strictest requirement', () => {
-  const cfg = testConfig();
-  assert.equal(yearsProblem(cfg, 'Looking for 2-4 years of experience'), null);
+test('yearsProblem: the strictest requirement must not exceed my experience', () => {
+  const cfg = testConfig(); // experience_since 2024-11 -> 2 years at NOW
+  assert.equal(yearsProblem(cfg, 'Looking for 2-4 years of experience', NOW), null);
+  assert.match(yearsProblem(cfg, '3-5 years of experience', NOW)!, /asks 3\+ years \(I have 2\)/);
+  assert.equal(yearsProblem(cfg, '3-5 years of experience', new Date('2027-11-01T00:00:00Z')), null);
   assert.equal(yearsProblem(cfg, '1 to 3 yrs in Node.js'), null);
   assert.equal(yearsProblem(cfg, 'No years mentioned'), null);
   assert.match(yearsProblem(cfg, '6+ years of experience in Java; 2+ years of React')!, /6\+/);
   assert.match(yearsProblem(cfg, 'Minimum 5 years experience')!, /5\+/);
   assert.match(yearsProblem(cfg, '0-1 years, freshers welcome')!, /fresher/);
-  assert.equal(yearsProblem(cfg, 'Founded 120 years ago. Needs 3+ years.'), null);
+  assert.equal(yearsProblem(cfg, 'Founded 120 years ago. Needs 2+ years.', NOW), null);
+  assert.match(yearsProblem(cfg, '1-3 Yrs', NOW) ?? 'ok', /ok/);
 });
 
 test('locationProblem: cities, remote open to India, US-only remote', () => {
@@ -91,7 +94,7 @@ test('runGate applies every rule and leaves uncached companies for later', async
   assert.equal(r.candidates, 2);
   assert.equal(r.waiting, 1);
   const rows = Object.fromEntries(db.prepare('SELECT company, status, reason, flags FROM jobs').all().map((x: any) => [x.company, x]));
-  assert.equal(rows.Telstra.reason, 'asks 6+ years');
+  assert.equal(rows.Telstra.reason, 'asks 6+ years (I have 2)');
   assert.equal(rows.Tesco.status, 'candidate');
   assert.deepEqual(JSON.parse(rows.Tesco.flags), ['salary unverified']);
   assert.match(rows.Nagarro.reason, /my note/);
@@ -100,6 +103,16 @@ test('runGate applies every rule and leaves uncached companies for later', async
   assert.equal(rows.PostedPay.status, 'candidate');
   assert.deepEqual(JSON.parse(rows.PostedPay.flags), []);
   assert.equal(rows.NotCached.status, 'new');
+});
+
+test('a company from my Sheet with no Indeed ratings is flagged, not filtered', async () => {
+  const cfg = testConfig();
+  const db = memDb();
+  await ingestPostings(cfg, db, [posting({ company: 'Tesco', title: 'SDE II' })], okLink, NOW);
+  seedFromSheet(cfg, db, [{ company: 'Tesco', tier: 'GCC / bank' }]);
+  upsertCompanies(cfg, db, [{ name: 'Tesco', hqCountry: 'GB', employees: '10,000+' }], NOW);
+  assert.equal(runGate(cfg, db, NOW).candidates, 1);
+  assert.deepEqual(JSON.parse((db.prepare('SELECT flags FROM jobs').get() as any).flags), ['salary unverified', 'ratings unknown']);
 });
 
 test('companies: sheet pin survives refresh; due list respects the refresh window', async () => {
