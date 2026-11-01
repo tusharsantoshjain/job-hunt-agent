@@ -7,7 +7,7 @@ import { decide, pendingMatches } from './fit.ts';
 import {
   buildPlan, companiesDueStep, doctorIssues, fitStep, gateStep, hitsStep, ingestStep, markCareers, note, paths, readJsonFile, reportStep, statusCounts, uninstallNightly,
 } from './routine.ts';
-import { ackSheet, planSheet, sheetCompanies, type SheetPlan } from './sheet.ts';
+import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type RoleCell } from './sheet.ts';
 
 const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
 
@@ -25,6 +25,7 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   decide <jobId> approve|reject ["reason"]
   sheet-plan <sheet-rows.json>     plan Sheet writes for approved jobs
   sheet-ack <plan.json>            mark the planned jobs synced
+  sheet-links <role-cells.json>     give every company row without a link the company search link
   status | doctor
   uninstall                        remove the old v1 launchd job (run on the Mac)`;
 
@@ -84,6 +85,12 @@ async function main(argv: string[]) {
       const planFile = join(paths(cfg).run, 'sheet-plan.json');
       writeFileSync(planFile, JSON.stringify(plan, null, 2));
       return print({ planFile, seededCompanies, ...plan });
+    }
+    case 'sheet-links': {
+      const ops = linkFixOps(cfg, readJsonFile<RoleCell[]>(args[0]));
+      const out = join(paths(cfg).run, 'sheet-links.json');
+      writeFileSync(out, JSON.stringify({ spreadsheetId: cfg.sheet.spreadsheet_id, valueInputOption: 'USER_ENTERED', ops }, null, 2));
+      return print({ planFile: out, rowsToLink: ops.length, ops });
     }
     case 'sheet-ack':
       return print(`synced ${ackSheet(db, readJsonFile<SheetPlan>(args[0]))} job(s)`);

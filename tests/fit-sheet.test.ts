@@ -9,7 +9,7 @@ import { ingestPostings } from '../src/normalize.ts';
 import { renderReport } from '../src/report.ts';
 import { buildPlan, fitStep, gateStep, markCareers, note, paths, reportStep } from '../src/routine.ts';
 import { scrub } from '../src/scrub.ts';
-import { ackSheet, planSheet, roleCell } from '../src/sheet.ts';
+import { ackSheet, companyJobsUrl, FIND_ROLES, linkFixOps, planSheet, roleCell } from '../src/sheet.ts';
 import { memDb, NOW, okLink, posting, testConfig } from './helpers.ts';
 
 const fit = (jobId: number, score: number, o: Partial<FitResult> = {}): FitResult => ({
@@ -119,4 +119,32 @@ test('run steps: plan, gate, fit, report', async () => {
   assert.ok(existsSync(r.file));
   assert.match(r.report, /- scout: 2 new postings\n- gate: 2 candidates\n- fit: 1 matches, 0 weak; 1 candidate\(s\) not scored/);
   assert.match(r.report, /career profile/);
+});
+
+test('sheet: a job without a usable link is never written; a search-link placeholder row is filled in place', async () => {
+  const { cfg, db } = await twoCandidates();
+  ingestFit(cfg, db, [fit(1, 80), fit(2, 88)], NOW);
+  decide(db, 1, 'approve', null, NOW);
+  decide(db, 2, 'approve', null, NOW);
+  db.prepare("UPDATE jobs SET url = 'not a link' WHERE id = 2").run();
+  const plan = planSheet(cfg, db, [['Tesco', 'GCC / bank', FIND_ROLES, 'Bengaluru', '', '', '', 'To apply']]);
+  assert.deepEqual(plan.noLink, [2]);
+  assert.deepEqual(plan.jobIds, [1]);
+  assert.equal(plan.ops[0]!.range, "'MNC Pipeline'!C5");
+  assert.equal(ackSheet(db, plan), 1);
+  assert.equal((db.prepare('SELECT status FROM jobs WHERE id = 2').get() as any).status, 'approved');
+  assert.equal(companyJobsUrl("Lowe's"), 'https://in.linkedin.com/jobs/search?keywords=Lowe\'s%20software%20engineer&location=India&f_E=2%2C3&f_TPR=r2592000');
+});
+
+test('linkFixOps gives every company row without a link the company search link, keeping its text', () => {
+  const cfg = testConfig();
+  const ops = linkFixOps(cfg, [
+    { row: 5, company: 'Atlassian', role: '', link: null },
+    { row: 6, company: 'Genesys', role: 'Software Engineer (2+ yrs)', link: null },
+    { row: 7, company: 'Cisco', role: 'Software Engineer', link: 'https://to.indeed.com/x' },
+    { row: 8, company: '', role: '', link: null },
+  ]);
+  assert.deepEqual(ops.map((o) => o.range), ["'MNC Pipeline'!C5", "'MNC Pipeline'!C6"]);
+  assert.equal(ops[0]!.values[0]![0], `=HYPERLINK("${companyJobsUrl('Atlassian')}","${FIND_ROLES}")`);
+  assert.match(ops[1]!.values[0]![0]!, /,"Software Engineer \(2\+ yrs\)"\)$/);
 });

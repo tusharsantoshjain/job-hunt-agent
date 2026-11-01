@@ -11,12 +11,19 @@ const COL = { company: 0, tier: 1, role: 2, location: 3, source: 4, stage: 7, no
 const SOURCE: Record<string, string> = { indeed: 'Indeed', careers: 'Career page', naukri: 'Naukri', linkedin: 'LinkedIn', instahyre: 'Instahyre', dice: 'Dice', ziprecruiter: 'ZipRecruiter' };
 
 export interface SheetOp { range: string; values: string[][] }
-export interface SheetPlan { spreadsheetId: string; valueInputOption: 'USER_ENTERED'; ops: SheetOp[]; jobIds: number[]; alreadyThere: number[] }
+export interface SheetPlan { spreadsheetId: string; valueInputOption: 'USER_ENTERED'; ops: SheetOp[]; jobIds: number[]; alreadyThere: number[]; noLink: number[] }
 
 const escapeQuotes = (s: string) => s.replace(/"/g, '""');
 /** Scraped text goes in with USER_ENTERED; a leading = + - @ would run as a formula, so it is written as plain text. */
 export const plain = (s: string) => (/^[=+\-@]/.test(s) ? `'${s}` : s);
 export const roleCell = (j: Pick<JobRow, 'url' | 'title'>) => `=HYPERLINK("${escapeQuotes(j.url)}","${escapeQuotes(j.title)}")`;
+/** Every Role cell must link somewhere I can apply; a job without a usable URL never reaches the Sheet. */
+export const hasLink = (url: string | null | undefined) => /^https?:\/\/\S+$/.test(url ?? '');
+/** Label of the company-wide search link put in Role cells that have no specific posting yet. */
+export const FIND_ROLES = 'Find open roles (LinkedIn)';
+/** LinkedIn guest search for one company's entry and associate roles in India, last 30 days. */
+export const companyJobsUrl = (company: string) =>
+  `https://in.linkedin.com/jobs/search?keywords=${encodeURIComponent(`${company} software engineer`)}&location=India&f_E=2%2C3&f_TPR=r2592000`;
 
 export function notesFor(cfg: Config, j: JobRow): string {
   const fit = j.fit_json ? (JSON.parse(j.fit_json) as FitResult) : null;
@@ -32,23 +39,26 @@ export function notesFor(cfg: Config, j: JobRow): string {
 
 /**
  * Plans writes for approved jobs against a snapshot of the tab (rows from first_data_row, columns A..K).
- * A company row with an empty Role is filled in place; otherwise a new row goes after the last one.
+ * A company row with an empty Role, or only the company-wide search link, is filled in place; otherwise a new row goes after the last one.
+ * Jobs without a usable URL are left out (noLink) and stay approved, so I can fix them and sync again.
  * Pure apart from reading jobs: the skill applies the ops, then `sheet-ack` marks the jobs synced.
  */
 export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): SheetPlan {
   const tab = `'${cfg.sheet.tab.replace(/'/g, "''")}'`;
   const first = cfg.sheet.first_data_row;
-  const plan: SheetPlan = { spreadsheetId: cfg.sheet.spreadsheet_id, valueInputOption: 'USER_ENTERED', ops: [], jobIds: [], alreadyThere: [] };
+  const plan: SheetPlan = { spreadsheetId: cfg.sheet.spreadsheet_id, valueInputOption: 'USER_ENTERED', ops: [], jobIds: [], alreadyThere: [], noLink: [] };
   const used = new Set<number>();
   const keyOf = (r: string[]) => companyKey(cfg, r[COL.company] ?? '');
   let next = first + rows.length;
   for (const j of jobsWithStatus(db, 'approved')) {
+    if (!hasLink(j.url)) { plan.noLink.push(j.id); continue; }
     const ck = companyKey(cfg, j.company);
     const title = j.title.trim().toLowerCase();
     if (rows.some((r) => keyOf(r) === ck && (r[COL.role] ?? '').trim().toLowerCase() === title)) { plan.alreadyThere.push(j.id); continue; }
     const notes = notesFor(cfg, j);
     const source = SOURCE[j.source] ?? '';
-    const slot = rows.findIndex((r, i) => !used.has(i) && keyOf(r) === ck && !(r[COL.role] ?? '').trim());
+    const openSlot = (r: string[]) => { const role = (r[COL.role] ?? '').trim(); return !role || role === FIND_ROLES; };
+    const slot = rows.findIndex((r, i) => !used.has(i) && keyOf(r) === ck && openSlot(r));
     if (slot >= 0) {
       used.add(slot);
       const n = first + slot;
@@ -66,6 +76,20 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
     plan.jobIds.push(j.id);
   }
   return plan;
+}
+
+/** One Role cell as read from the tab: its row number, company, shown text and hyperlink (if any). */
+export interface RoleCell { row: number; company: string; role: string; link: string | null }
+
+/**
+ * Every row with a company must have a link in Role. A row without one gets the company-wide search link;
+ * text already in the cell stays as the label, so nothing I typed is lost.
+ */
+export function linkFixOps(cfg: Config, cells: RoleCell[]): SheetOp[] {
+  const tab = `'${cfg.sheet.tab.replace(/'/g, "''")}'`;
+  return cells
+    .filter((c) => c.company.trim() && !hasLink(c.link))
+    .map((c) => ({ range: `${tab}!C${c.row}`, values: [[`=HYPERLINK("${escapeQuotes(companyJobsUrl(c.company.trim()))}","${escapeQuotes(c.role.trim() || FIND_ROLES)}")`]] }));
 }
 
 export function ackSheet(db: DatabaseSync, plan: Pick<SheetPlan, 'jobIds' | 'alreadyThere'>): number {
