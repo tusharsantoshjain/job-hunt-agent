@@ -8,7 +8,7 @@ Components share one SQLite file (`data/jobs.db`). Plain code does everything th
 
 | Part | Kind | Where |
 | --- | --- | --- |
-| Scouts (Indeed connector; Naukri, LinkedIn Jobs, Instahyre and careers pages in the built-in browser) | Claude; raw output saved and parsed by code | `skills/nightly`, `src/normalize.ts` |
+| Scouts (Indeed connector; Naukri, LinkedIn Jobs, Wellfound, Instahyre and careers pages in the built-in browser) | Claude; raw output saved and parsed by code | `skills/nightly`, `src/normalize.ts` |
 | Prefilter, normalizer (dedupe by company/title/city and by JD text, 30-day cutoff, 404/410 link check) | code | `src/normalize.ts` |
 | Company cache (MNC flag, ratings, salary, refreshed monthly) | code | `src/companies.ts` |
 | Filter gate (MNC, level, years, location, remote work authorization, salary, ratings) | code | `src/gate.ts` |
@@ -34,7 +34,7 @@ v1 used launchd + headless `claude -p`. That failed twice: the first run could n
 Approve or reject each match with an optional reason (stored in `decisions`). Approved jobs are written to the MNC Pipeline tab: a company row with an empty Role is filled in place, otherwise a new row is added. Role links to the posting; Stage starts at "To apply". Only cells in the plan are written, so columns, formulas and dropdowns stay as they are.
 
 ## Match rules (in `config/config.json`)
-- MNC: foreign HQ with 1000+ employees, or an Indian company that is listed with 5000+. Companies already in my Sheet count as MNC by my call. `mnc_overrides` wins; it and `salary_2y_lpa` match names the same way as everything else (case, suffixes like Pvt Ltd, and `company_aliases` ignored).
+- Company type (`filters.company_types`, now mnc, indian_product and funded_startup). MNC: foreign HQ with 1000+ employees, or an Indian company that is listed with 5000+. Indian product: India HQ product company that is listed, Series D+ or 1000+ people. Funded startup: product company at Series B or later with 100+ people. IT services and seed/Series A startups are filtered, and so is a company whose type is unknown. Facts come from Indeed plus one funding search per company, refreshed monthly. Companies already in my Sheet are in scope by my call, typed by their Tier. `mnc_overrides` wins; it and `salary_2y_lpa` match names the same way as everything else (case, suffixes like Pvt Ltd, and `company_aliases` ignored).
 - Pay: 12 LPA or more at 2 to 3 years. Order of evidence: my own note in `salary_2y_lpa`, then the posted salary, then the Indeed India average for Software Engineer. That average covers all levels, so it can only rule a company out; above the floor the job is marked "salary unverified".
 - Indeed rating 3.8+ overall and 3.5+ work-life balance. No ratings means filtered (`require_ratings`).
 - Level: titles with Lead, Senior, Sr, Staff, Principal, AVP, III and similar are skipped. The strictest required years (JD, or the card on Naukri) must not exceed my experience; asks marked preferred / nice to have, or under such a heading, are ignored. Experience is computed from `filters.experience_since` to the nearest half year, so it grows on its own. 0-1 year SDE-1 roles are flagged, not dropped.
@@ -72,4 +72,4 @@ Move on only once v1's matches are good.
 - Indian MNC detection needs `listed` from the scout; product vs services is left to the salary rule and the fit judge.
 - Years parsing reads phrases like "3-5 years" and skips optional asks and company-age phrases it recognizes; an unusual JD layout can still cause a false skip.
 - Dice and ZipRecruiter (remote roles open globally) are not wired in v1.
-- Naukri, LinkedIn and Instahyre block the cloud fetcher, so they run in the built-in browser on the Mac, signed out and read-only. A sign-in wall or CAPTCHA skips that source for the night.
+- Naukri, LinkedIn, Wellfound and Instahyre block the cloud fetcher, so they run in the built-in browser on the Mac, signed out and read-only. A sign-in wall or CAPTCHA skips that source for the night.

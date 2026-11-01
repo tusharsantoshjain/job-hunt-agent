@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { mncOf, parseEmployees, upsertCompanies, companiesDue, seedFromSheet } from '../src/companies.ts';
+import { companyType, mncOf, parseEmployees, upsertCompanies, companiesDue, seedFromSheet } from '../src/companies.ts';
 import { locationProblem, runGate, salaryMaxLpa, titleProblem, yearsProblem } from '../src/gate.ts';
 import { ingestPostings } from '../src/normalize.ts';
 import { memDb, NOW, okLink, posting, testConfig } from './helpers.ts';
@@ -125,4 +125,48 @@ test('companies: sheet pin survives refresh; due list respects the refresh windo
   assert.deepEqual({ ...row }, { mnc: 1, tier: 'Product MNC' });
   assert.deepEqual(companiesDue(cfg, db, ['Sarvam AI'], NOW), []);
   assert.deepEqual(companiesDue(cfg, db, ['Sarvam AI'], new Date(NOW.getTime() + 31 * 86_400_000)), ['Sarvam AI']);
+});
+
+test('companyType: MNC, Indian product, funded startup, early startup, services, unknown', () => {
+  const cfg = testConfig();
+  const co = (o: Record<string, unknown>) => ({ name: 'X', hq_country: null, employees: null, listed: null, business_model: null, funding_stage: null, pinned: 0, tier: null, ...o }) as any;
+  assert.equal(companyType(cfg, co({ hq_country: 'US', employees: 10000 })), 'mnc');
+  assert.equal(companyType(cfg, co({ hq_country: 'US', employees: 10000, business_model: 'services' })), 'it_services');
+  assert.equal(companyType(cfg, co({ hq_country: 'IN', employees: 3000, business_model: 'product', funding_stage: 'd+' })), 'indian_product');
+  assert.equal(companyType(cfg, co({ hq_country: 'IN', employees: 400, business_model: 'product', funding_stage: 'listed' })), 'indian_product');
+  assert.equal(companyType(cfg, co({ hq_country: 'IN', employees: 300, business_model: 'product', funding_stage: 'b' })), 'funded_startup');
+  assert.equal(companyType(cfg, co({ hq_country: 'US', employees: 250, business_model: 'product', funding_stage: 'c' })), 'funded_startup');
+  assert.equal(companyType(cfg, co({ hq_country: 'IN', employees: 40, business_model: 'product', funding_stage: 'a' })), 'early_startup');
+  assert.equal(companyType(cfg, co({ hq_country: 'IN', employees: 60, business_model: 'product', funding_stage: 'b' })), null);
+  assert.equal(companyType(cfg, co({ hq_country: 'IN', employees: 300 })), null);
+  assert.equal(companyType(cfg, co({ pinned: 1, tier: 'Funded startup' })), 'funded_startup');
+  assert.equal(companyType(cfg, co({ pinned: 1, tier: 'GCC / bank' })), 'mnc');
+});
+
+test('runGate accepts wanted non-MNC types and flags them; others are filtered', async () => {
+  const cfg = testConfig();
+  const db = memDb();
+  await ingestPostings(cfg, db, [
+    posting({ company: 'Razorpay', title: 'SDE II' }),
+    posting({ company: 'Tinyco', title: 'SDE II' }),
+    posting({ company: 'Outsourceco', title: 'Software Engineer' }),
+  ], okLink, NOW);
+  const good = { ratingOverall: 4, ratingWlb: 4, salaryAvgLpa: 20 };
+  upsertCompanies(cfg, db, [
+    { name: 'Razorpay', hqCountry: 'IN', employees: '1,001 to 5,000', businessModel: 'product', fundingStage: 'd+', ...good },
+    { name: 'Tinyco', hqCountry: 'IN', employees: '11 to 50', businessModel: 'product', fundingStage: 'seed', ...good },
+    { name: 'Outsourceco', hqCountry: 'IN', employees: '10,000+', listed: true, businessModel: 'services', ...good },
+  ], NOW);
+  runGate(cfg, db, NOW);
+  const rows = Object.fromEntries(db.prepare('SELECT company, status, reason, flags FROM jobs').all().map((x: any) => [x.company, x]));
+  assert.equal(rows.Razorpay.status, 'candidate');
+  assert.deepEqual(JSON.parse(rows.Razorpay.flags), ['indian product', 'salary unverified']);
+  assert.equal(rows.Tinyco.reason, 'company type early_startup not wanted');
+  assert.equal(rows.Outsourceco.reason, 'company type it_services not wanted');
+});
+
+test('an old database gets the new company columns', () => {
+  const db = memDb();
+  const cols = (db.prepare('PRAGMA table_info(companies)').all() as { name: string }[]).map((c) => c.name);
+  assert.ok(cols.includes('business_model') && cols.includes('funding_stage'));
 });

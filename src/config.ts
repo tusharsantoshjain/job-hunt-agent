@@ -27,6 +27,7 @@ export interface Config {
     min_years: number;
     experience_since: string; // "YYYY-MM" I started working; years asked above my experience are filtered
     min_employees: number;
+    company_types: string[]; // which of companies.COMPANY_TYPES I apply to
     exclude_companies: string[];
     company_aliases: Record<string, string>;
     mnc_overrides: Record<string, boolean>;
@@ -70,6 +71,7 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
   const fit = c.fit ?? ({} as Config['fit']);
   if (typeof fit.min_score !== 'number' || fit.min_score < 0 || fit.min_score > 100) errs.push('fit.min_score must be a number in 0..100');
   if (!Number.isInteger(fit.max_matches_per_night) || fit.max_matches_per_night < 1) errs.push('fit.max_matches_per_night must be a whole number, 1 or more');
+  if (!strings(c.filters?.company_types)) errs.push('filters.company_types must list some of mnc, indian_product, funded_startup, early_startup, it_services');
   if (!c.sheet?.spreadsheet_id || !c.sheet?.tab) errs.push('sheet.spreadsheet_id and sheet.tab are required');
   const timezone = c.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   try { new Intl.DateTimeFormat('en-CA', { timeZone: timezone }); } catch { errs.push(`timezone "${timezone}" is not a valid IANA zone`); }

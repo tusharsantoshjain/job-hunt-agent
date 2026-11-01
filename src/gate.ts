@@ -1,6 +1,6 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { myYears, type Config } from './config.ts';
-import { isMnc, manualPayLpa } from './companies.ts';
+import { companyType, manualPayLpa } from './companies.ts';
 import { getCompany, jobsWithStatus, type CompanyRow, type JobRow } from './db.ts';
 import { cityOf, companyKey } from './names.ts';
 
@@ -92,9 +92,11 @@ export const isExcluded = (cfg: Config, name: string) => {
   return cfg.filters.exclude_companies.some((c) => companyKey(cfg, c) === key);
 };
 
-function mncProblem(cfg: Config, co: CompanyRow): string | null {
-  const mnc = isMnc(cfg, co);
-  return mnc === null ? 'MNC status unknown' : mnc ? null : 'not an MNC or large listed product company';
+/** The company's type must be one I apply to (filters.company_types). */
+function typeProblem(cfg: Config, co: CompanyRow): string | null {
+  const type = companyType(cfg, co);
+  if (type === null) return 'company type unknown';
+  return cfg.filters.company_types.includes(type) ? null : `company type ${type} not wanted`;
 }
 
 /** Known ratings must clear the minimums. Unknown ones fail only under require_ratings, and never for companies pinned from my Sheet. */
@@ -125,7 +127,7 @@ function payCheck(cfg: Config, co: CompanyRow, salaryText: string | null): { pro
  * shortcut: a posting with a published salary above the floor is still skipped when the company average is below it; rare on Indeed India.
  */
 export const companyProblem = (cfg: Config, co: CompanyRow): string | null =>
-  mncProblem(cfg, co) ?? ratingCheck(cfg, co).problem ?? payCheck(cfg, co, null).problem;
+  typeProblem(cfg, co) ?? ratingCheck(cfg, co).problem ?? payCheck(cfg, co, null).problem;
 
 export interface Verdict { pass: boolean; reason: string | null; flags: string[] }
 
@@ -133,8 +135,10 @@ export function evaluate(cfg: Config, job: JobRow, co: CompanyRow, now = new Dat
   const flags: string[] = [];
   const fail = (reason: string): Verdict => ({ pass: false, reason, flags });
   if (isExcluded(cfg, job.company)) return fail('excluded company');
-  const problem = mncProblem(cfg, co) ?? titleProblem(job.title) ?? locationProblem(cfg, job.location, job.jd_text);
+  const problem = typeProblem(cfg, co) ?? titleProblem(job.title) ?? locationProblem(cfg, job.location, job.jd_text);
   if (problem) return fail(problem);
+  const type = companyType(cfg, co)!;
+  if (type !== 'mnc') flags.push(type.replace('_', ' '));
   const years = yearsProblem(cfg, job.jd_text, now);
   if (years === FRESHER_ROLE) flags.push('fresher-level JD');
   else if (years) return fail(years);

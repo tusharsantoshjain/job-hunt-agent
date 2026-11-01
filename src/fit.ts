@@ -1,18 +1,19 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
+import { companyType } from './companies.ts';
 import { getCompany, jobsWithStatus, type JobRow } from './db.ts';
 import { scrub } from './scrub.ts';
 
 const JD_MAX = 6000;
 
 /** Input for the fit judge: candidates with their JD and company facts. */
-export function candidatesFor(db: DatabaseSync) {
+export function candidatesFor(cfg: Config, db: DatabaseSync) {
   return jobsWithStatus(db, 'candidate').map((j) => {
     const co = getCompany(db, j.company_key);
     return {
       jobId: j.id, title: j.title, company: j.company, location: j.location, postedAt: j.posted_at, url: j.url,
       flags: JSON.parse(j.flags) as string[],
-      company_facts: co ? { tier: co.tier, hq: co.hq_country, employees: co.employees, rating: co.rating_overall, wlb: co.rating_wlb } : null,
+      company_facts: co ? { type: companyType(cfg, co), tier: co.tier, hq: co.hq_country, employees: co.employees, funding: co.funding_stage, rating: co.rating_overall, wlb: co.rating_wlb } : null,
       jd: j.jd_text.slice(0, JD_MAX),
     };
   });

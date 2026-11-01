@@ -2,6 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
 import { getCompany, jobsWithStatus, type JobRow } from './db.ts';
 import type { FitResult } from './fit.ts';
+import { companyType, TYPE_TIER } from './companies.ts';
 import { companyKey } from './names.ts';
 import { scrub } from './scrub.ts';
 
@@ -56,7 +57,9 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
       plan.ops.push({ range: `${tab}!E${n}`, values: [[source]] });
       plan.ops.push({ range: `${tab}!K${n}`, values: [[plain(old ? `${old} ${notes}` : notes)]] });
     } else {
-      const tier = getCompany(db, j.company_key)?.tier ?? '';
+      const co = getCompany(db, j.company_key);
+      const type = co ? companyType(cfg, co) : null;
+      const tier = co?.tier ?? (type ? TYPE_TIER[type] : undefined) ?? '';
       plan.ops.push({ range: `${tab}!A${next}:K${next}`, values: [[plain(j.company), plain(tier), roleCell(j), plain(j.location), source, '', '', 'To apply', '', '', plain(notes)]] });
       next++;
     }

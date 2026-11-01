@@ -15,7 +15,16 @@ export interface RawCompany {
   salaryAvgLpa?: number | null;    // Indeed India average for "Software Engineer", all levels
   pageUrl?: string | null;
   source?: string;
+  businessModel?: 'product' | 'services' | null; // sells its own software/product vs. IT services, consulting, outsourcing
+  fundingStage?: 'seed' | 'a' | 'b' | 'c' | 'd+' | 'listed' | 'bootstrapped' | null; // latest round, from one web search
 }
+
+export const COMPANY_TYPES = ['mnc', 'indian_product', 'funded_startup', 'early_startup', 'it_services'] as const;
+export type CompanyType = (typeof COMPANY_TYPES)[number];
+/** Sheet Tier for non-MNC types; MNCs keep the tier the scout or my Sheet gave them. */
+export const TYPE_TIER: Partial<Record<CompanyType, string>> = { indian_product: 'Indian product', funded_startup: 'Funded startup', early_startup: 'Funded startup' };
+const MODELS = ['product', 'services'];
+const STAGES = ['seed', 'a', 'b', 'c', 'd+', 'listed', 'bootstrapped'];
 
 /** "10,000+" -> 10000, "1,001 to 5,000" -> 1001, 250 -> 250. */
 export function parseEmployees(v: string | number | null | undefined): number | null {
@@ -52,13 +61,33 @@ export function mncOf(cfg: Config, c: Pick<CompanyRow, 'name' | 'hq_country' | '
   return c.listed === 1 && (c.employees ?? 0) >= 5 * cfg.filters.min_employees;
 }
 
+/**
+ * What kind of company this is, from cached facts; null = not enough evidence (filtered as unknown).
+ * Companies pinned from my Sheet are my call: their Tier decides.
+ */
+export function companyType(cfg: Config, c: Pick<CompanyRow, 'name' | 'hq_country' | 'employees' | 'listed' | 'business_model' | 'funding_stage' | 'pinned' | 'tier'>): CompanyType | null {
+  const override = mncOverride(cfg, c.name);
+  if (override === true) return 'mnc';
+  if (c.pinned) return c.tier === TYPE_TIER.indian_product ? 'indian_product' : c.tier === TYPE_TIER.funded_startup ? 'funded_startup' : 'mnc';
+  if (c.business_model === 'services') return 'it_services';
+  if (override === null && mncOf(cfg, c)) return 'mnc';
+  if (c.business_model !== 'product') return null;
+  const people = c.employees ?? 0;
+  const late = c.listed === 1 || c.funding_stage === 'listed' || c.funding_stage === 'd+';
+  if (c.hq_country === 'IN' && (late || people >= cfg.filters.min_employees)) return 'indian_product';
+  if (['b', 'c', 'd+', 'listed'].includes(c.funding_stage ?? '') && people >= 100) return 'funded_startup';
+  if (['seed', 'a'].includes(c.funding_stage ?? '')) return 'early_startup';
+  return null;
+}
+
 export function upsertCompanies(cfg: Config, db: DatabaseSync, list: RawCompany[], now = new Date()): { saved: number; invalid: number } {
   let saved = 0, invalid = 0;
-  const up = db.prepare(`INSERT INTO companies (key, name, mnc, tier, hq_country, employees, listed, rating_overall, rating_wlb, salary_avg_lpa, salary_source, page_url, source, checked_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+  const up = db.prepare(`INSERT INTO companies (key, name, mnc, tier, hq_country, employees, listed, rating_overall, rating_wlb, salary_avg_lpa, salary_source, page_url, source, business_model, funding_stage, checked_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(key) DO UPDATE SET name=excluded.name, mnc=CASE WHEN companies.pinned = 1 THEN companies.mnc ELSE excluded.mnc END, tier=COALESCE(companies.tier, excluded.tier), hq_country=excluded.hq_country,
       employees=excluded.employees, listed=excluded.listed, rating_overall=excluded.rating_overall, rating_wlb=excluded.rating_wlb,
-      salary_avg_lpa=excluded.salary_avg_lpa, salary_source=excluded.salary_source, page_url=excluded.page_url, source=excluded.source, checked_at=excluded.checked_at`);
+      salary_avg_lpa=excluded.salary_avg_lpa, salary_source=excluded.salary_source, page_url=excluded.page_url, source=excluded.source,
+      business_model=excluded.business_model, funding_stage=excluded.funding_stage, checked_at=excluded.checked_at`);
   for (const r of list) {
     if (typeof r?.name !== 'string' || !r.name.trim()) { invalid++; continue; }
     const row = { name: r.name.trim(), hq_country: r.hqCountry?.trim().toUpperCase() || null, employees: parseEmployees(r.employees), listed: toFlag(r.listed) };
@@ -66,13 +95,14 @@ export function upsertCompanies(cfg: Config, db: DatabaseSync, list: RawCompany[
     const salaryAvg = typeof r.salaryAvgLpa === 'number' && r.salaryAvgLpa > 0 ? r.salaryAvgLpa : null;
     const mnc = mncOf(cfg, row);
     up.run(companyKey(cfg, row.name), row.name, mnc === null ? null : mnc ? 1 : 0, tier, row.hq_country, row.employees, row.listed,
-      validRating(r.ratingOverall), validRating(r.ratingWlb), salaryAvg, salaryAvg ? 'indeed-avg-all-levels' : null, r.pageUrl ?? null, r.source ?? 'indeed', now.toISOString());
+      validRating(r.ratingOverall), validRating(r.ratingWlb), salaryAvg, salaryAvg ? 'indeed-avg-all-levels' : null, r.pageUrl ?? null, r.source ?? 'indeed',
+      MODELS.includes(r.businessModel ?? '') ? r.businessModel! : null, STAGES.includes(r.fundingStage ?? '') ? r.fundingStage! : null, now.toISOString());
     saved++;
   }
   return { saved, invalid };
 }
 
-/** Companies tracked in my Sheet are MNCs by my own call; keep their tier. Facts still come from the monthly refresh. */
+/** Companies tracked in my Sheet are in scope by my own call; their Tier says which type. Facts still come from the monthly refresh. */
 export function seedFromSheet(cfg: Config, db: DatabaseSync, rows: { company: string; tier: string }[]): number {
   const ins = db.prepare(`INSERT INTO companies (key, name, mnc, tier, source, pinned) VALUES (?, ?, 1, ?, 'sheet', 1)
     ON CONFLICT(key) DO UPDATE SET mnc = 1, pinned = 1, tier = COALESCE(excluded.tier, companies.tier)`);

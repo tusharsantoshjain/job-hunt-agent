@@ -1,6 +1,6 @@
 ---
 name: nightly
-description: The job-hunt-agent run. Plans tonight's searches, scouts Indeed, Naukri, LinkedIn Jobs, Instahyre and careers pages, filters, scores fit with a judge and a second reviewer, and writes the morning report. Used by the Cowork scheduled task, or for "run the job search now".
+description: The job-hunt-agent run. Plans tonight's searches, scouts Indeed, Naukri, LinkedIn Jobs, Wellfound, Instahyre and careers pages, filters, scores fit with a judge and a second reviewer, and writes the morning report. Used by the Cowork scheduled task, or for "run the job search now".
 ---
 
 You run inside Cowork with the Indeed connector, the built-in browser (Claude_Browser tools; load them all with one ToolSearch `mcp__remote-devices__Claude_Browser__`) and a shell on the user's computer (`device_bash`). Find the repo once with `find $HOME/mnt -maxdepth 5 -path '*/job-hunt-agent/bin/jha' -print -quit` (the repo is two folders up from that file); start every shell command with `cd <repo> &&`. Plain code (`bin/jha`) does all filtering, deduping and storage. You only fetch, copy and judge.
@@ -18,19 +18,22 @@ JHA_EOF
 ## 2. Indeed searches
 For each entry in `searches`, call Indeed `search_jobs` with its `search`, `location` and `country_code`, and `job_type: "fulltime"`. Save each result as `$D/search-NN.json` (01, 02, ...).
 
-## 2b. Naukri, LinkedIn Jobs, Instahyre (browser)
+## 2b. Naukri, LinkedIn Jobs, Wellfound, Instahyre (browser)
 These sites block the cloud fetcher but open in the built-in browser without signing in. Never sign in, never click Apply or Save, and do not interact beyond reading. For each entry in `web`, open its `url` in one browser tab (`preview_start` once, then `navigate`), wait 2 seconds, and read the cards with `javascript_tool`:
 - naukri: `[...document.querySelectorAll('.srp-jobtuple-wrapper')].map(c=>({title:c.querySelector('a.title')?.innerText,url:c.querySelector('a.title')?.href,company:c.querySelector('.comp-name')?.innerText,experience:c.querySelector('.expwdth')?.innerText,location:c.querySelector('.locWdth')?.innerText,posted:c.querySelector('.job-post-day')?.innerText}))`
 - linkedin: `[...document.querySelectorAll('.base-card')].map(c=>({title:c.querySelector('.base-search-card__title')?.innerText.trim(),company:c.querySelector('.base-search-card__subtitle')?.innerText.trim(),location:c.querySelector('.job-search-card__location')?.innerText.trim(),postedAt:c.querySelector('time')?.getAttribute('datetime'),url:c.querySelector('a.base-card__full-link')?.href.split('?')[0]}))`
+- wellfound: `get_page_text`. Each company block lists size and stage, then its roles with "N years of exp", location and age. Keep only roles in India or remote; the role link comes from `find "<role title>"`. Put the years text in `experience`.
 - instahyre: if the selectors give nothing, use `get_page_text` and take each "Company - Title / City" card with its "View job" link (`find "View job"` gives the links).
 If a page shows a sign-in wall or a CAPTCHA, skip that source for tonight and note it. Do not retry or work around it.
 Write one JSON array per source to `$D/web-<source>.json` with objects `{ "source": "<source>", "url": "...", "company": "...", "title": "...", "location": "...", "postedAt": "<the date or age as shown, e.g. 3 days ago, or null>", "experience": "<card experience text like '1-3 Yrs', or null>" }`. Drop cards with no URL. Then run `bin/jha hits $D`.
 
 ## 3. Company facts (before details: a company that fails saves every JD fetch for it)
 `bin/jha companies-due` prints names. For each, call Indeed `get_company_data` with `jobTitle: "Software Engineer"`, location `{ "country": "IN", "usState": null, "usStateCode": null, "usCity": null }`, all three knowledge categories on. Build one object per company and write the array to `data/inbox/companies-<day>.json`, then `bin/jha companies-ingest` on it:
-`{ "name": "<as printed>", "hqCountry": "<ISO-2 of the global HQ>", "employees": "<employees label>", "listed": true|false|null, "tier": "Product MNC"|"GCC / bank"|"Enterprise MNC"|null, "ratingOverall": n|null, "ratingWlb": n|null, "salaryAvgLpa": <averageSalary / 100000, 1 decimal>|null, "pageUrl": "<companyPageUrl>" }`
+`{ "name": "<as printed>", "hqCountry": "<ISO-2 of the global HQ>", "employees": "<employees label>", "listed": true|false|null, "tier": "Product MNC"|"GCC / bank"|"Enterprise MNC"|null, "ratingOverall": n|null, "ratingWlb": n|null, "salaryAvgLpa": <averageSalary / 100000, 1 decimal>|null, "pageUrl": "<companyPageUrl>", "businessModel": "product"|"services"|null, "fundingStage": "seed"|"a"|"b"|"c"|"d+"|"listed"|"bootstrapped"|null }`
 - hqCountry from the address or description; if unclear, one web search "<company> headquarters"; still unclear is null.
 - listed only when the description or one search says so, else null.
+- businessModel: "product" when the company sells its own software or product (SaaS, fintech app, marketplace); "services" for IT services, consulting, outsourcing, staffing or custom software development. Unsure is null.
+- fundingStage, only for companies with an India HQ or under 1,000 employees: one web search "<company> funding round" and take the latest round from a news or funding-database result ("d+" covers Series D and later, "listed" a stock-exchange listing). Wellfound's "Early/Growth/Scale Stage" label alone is not enough. Nothing clear is null.
 - tier: banks, insurers, retailers and other non-tech firms with an India tech centre are "GCC / bank"; software product companies "Product MNC"; IT services and industrial firms "Enterprise MNC"; unsure is null.
 - Use Indeed's India ratings and salary only. Never estimate a number.
 - Indeed matches names loosely. If the returned description is clearly another company (other country, other industry), or there is no page, write only `name` (it is then filtered as unknown). Small local firms with no Indeed page are the same.

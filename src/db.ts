@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS companies (
   page_url TEXT,
   source TEXT,
   pinned INTEGER NOT NULL DEFAULT 0,
+  business_model TEXT,
+  funding_stage TEXT,
   checked_at TEXT
 );
 CREATE TABLE IF NOT EXISTS decisions (
@@ -73,6 +75,9 @@ export function openDb(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  // Columns added after v1: older databases get them here.
+  const have = new Set((db.prepare('PRAGMA table_info(companies)').all() as { name: string }[]).map((c) => c.name));
+  for (const col of ['business_model', 'funding_stage']) if (!have.has(col)) db.exec(`ALTER TABLE companies ADD COLUMN ${col} TEXT`);
   return db;
 }
 
@@ -86,7 +91,8 @@ export interface JobRow {
 export interface CompanyRow {
   key: string; name: string; mnc: number | null; tier: string | null; hq_country: string | null; employees: number | null;
   listed: number | null; rating_overall: number | null; rating_wlb: number | null; salary_avg_lpa: number | null;
-  salary_source: string | null; page_url: string | null; source: string | null; pinned: number; checked_at: string | null;
+  salary_source: string | null; page_url: string | null; source: string | null; pinned: number;
+  business_model: string | null; funding_stage: string | null; checked_at: string | null;
 }
 
 export const jobsWithStatus = (db: DatabaseSync, ...statuses: JobStatus[]) =>
