@@ -46,14 +46,14 @@ From Cowork: Indeed (`search_jobs`, `get_job_details`, `get_company_data`), Goog
 
 ## Setup
 ```
-cd ~/Developer/job-hunt-agent
+cd ~/Developer/LearningProjects/job-hunt-agent
 npm install
 cp config/config.example.json config/config.json    # then edit
 bin/jha doctor                                       # must print "doctor: clean"
 npm test && npm run typecheck
 bin/jha uninstall                                    # once, removes the old v1 launchd job
 ```
-Then in Cowork: connect the Developer folder and create a scheduled task that requires this computer, with the prompt "Run the job-hunt-agent nightly skill" (it reads `skills/nightly/SKILL.md`). Morning review: ask Cowork to "review job matches" (`skills/review`). Claude Code also works: `/plugin marketplace add ~/Developer/job-hunt-agent`.
+Then in Cowork: connect the Developer folder and create a scheduled task that requires this computer, with the prompt "Run the job-hunt-agent nightly skill" (it reads `skills/nightly/SKILL.md`). Morning review: ask Cowork to "review job matches" (`skills/review`). Claude Code also works: `/plugin marketplace add ~/Developer/LearningProjects/job-hunt-agent`.
 
 ## Commands
 `bin/jha help` lists them.
