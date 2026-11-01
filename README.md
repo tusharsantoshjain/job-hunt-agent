@@ -22,7 +22,7 @@ Components share one SQLite file (`data/jobs.db`). Plain code does everything th
 The TypeScript core cannot call claude.ai connectors. Claude fetches, saves the connector output verbatim under `data/inbox/raw/<day>/`, and `bin/jha` parses, filters and stores it. The core validates everything it reads.
 
 ### Nightly run: a Cowork scheduled task (22:40 IST)
-v1 used launchd + headless `claude -p`. That failed twice: the first run could not write its files but still reported success, and the 02:17 run had no Indeed connector. Now a Cowork scheduled task, tied to this Mac and the Developer folder, follows `skills/nightly/SKILL.md`. It has the connectors natively and runs `bin/jha` in the Cowork shell on the Mac. The Mac must be awake with the Claude app open at run time.
+v1 used launchd + headless `claude -p`. That failed twice: the first run could not write its files but still reported success, and the 02:17 run had no Indeed connector. Now a Cowork scheduled task, tied to the computer and the connected folder that hold this repo, follows `skills/nightly/SKILL.md`. It has the connectors natively and runs `bin/jha` in the Cowork shell on the Mac. That computer must be awake with the Claude app open at run time. Dates (report names, the day's notes) use `timezone` from the config, because the Cowork shell runs in UTC.
 
 1. `jha plan` -> Indeed searches saved as `search-NN.json` -> `jha hits` (parse + prefilter) -> details for new hits only -> `jha ingest <dir>`.
 2. Careers pages -> `jha ingest careers-<day>.json` -> `jha careers-done`.
@@ -34,10 +34,10 @@ v1 used launchd + headless `claude -p`. That failed twice: the first run could n
 Approve or reject each match with an optional reason (stored in `decisions`). Approved jobs are written to the MNC Pipeline tab: a company row with an empty Role is filled in place, otherwise a new row is added. Role links to the posting; Stage starts at "To apply". Only cells in the plan are written, so columns, formulas and dropdowns stay as they are.
 
 ## Match rules (in `config/config.json`)
-- MNC: foreign HQ with 1000+ employees, or an Indian company that is listed with 5000+. Companies already in my Sheet count as MNC by my call. `mnc_overrides` wins.
+- MNC: foreign HQ with 1000+ employees, or an Indian company that is listed with 5000+. Companies already in my Sheet count as MNC by my call. `mnc_overrides` wins; it and `salary_2y_lpa` match names the same way as everything else (case, suffixes like Pvt Ltd, and `company_aliases` ignored).
 - Pay: 12 LPA or more at 2 to 3 years. Order of evidence: my own note in `salary_2y_lpa`, then the posted salary, then the Indeed India average for Software Engineer. That average covers all levels, so it can only rule a company out; above the floor the job is marked "salary unverified".
 - Indeed rating 3.8+ overall and 3.5+ work-life balance. No ratings means filtered (`require_ratings`).
-- Level: titles with Lead, Senior, Sr, Staff, Principal, AVP, III and similar are skipped. The strictest years requirement (JD, or the card on Naukri) must not exceed my experience, computed from `filters.experience_since` to the nearest half year, so it grows on its own. 0-1 year SDE-1 roles are flagged, not dropped.
+- Level: titles with Lead, Senior, Sr, Staff, Principal, AVP, III and similar are skipped. The strictest required years (JD, or the card on Naukri) must not exceed my experience; asks marked preferred / nice to have, or under such a heading, are ignored. Experience is computed from `filters.experience_since` to the nearest half year, so it grows on its own. 0-1 year SDE-1 roles are flagged, not dropped.
 - Remote roles must not need US (or other non-India) work authorization.
 - Big tech excluded for now (`exclude_companies`). Up to 10 matches a night at fit 70+.
 
@@ -46,17 +46,16 @@ From Cowork: Indeed (`search_jobs`, `get_job_details`, `get_company_data`), Goog
 
 ## Setup
 ```
-cd ~/Developer/LearningProjects/job-hunt-agent
+git clone https://github.com/<you>/job-hunt-agent.git && cd job-hunt-agent
 npm install
 cp config/config.example.json config/config.json    # then edit
 bin/jha doctor                                       # must print "doctor: clean"
 npm test && npm run typecheck
-bin/jha uninstall                                    # once, removes the old v1 launchd job
 ```
-Then in Cowork: connect the Developer folder and create a scheduled task that requires this computer, with the prompt "Run the job-hunt-agent nightly skill" (it reads `skills/nightly/SKILL.md`). Morning review: ask Cowork to "review job matches" (`skills/review`). Claude Code also works: `/plugin marketplace add ~/Developer/LearningProjects/job-hunt-agent`.
+Then in Cowork: connect the folder that contains the repo and create a scheduled task that requires this computer, with the prompt "Run the job-hunt-agent nightly skill" (it reads `skills/nightly/SKILL.md`). Morning review: ask Cowork to "review job matches" (`skills/review`). Claude Code also works: `/plugin marketplace add /path/to/job-hunt-agent`.
 
 ## Commands
-`bin/jha help` lists them.
+`bin/jha help` lists them. `bin/jha uninstall` removes the launchd job left by v1, if you ran that version.
 
 ## Privacy
 - `config/` (except `*.example.*`) and `data/` are gitignored: resume, profile, thresholds, salary notes, the database and reports never get committed.
@@ -71,6 +70,6 @@ Move on only once v1's matches are good.
 
 ## Limits
 - Indian MNC detection needs `listed` from the scout; product vs services is left to the salary rule and the fit judge.
-- Years parsing reads phrases like "3-5 years"; an unrelated "for 5 years we have..." can cause a false skip.
+- Years parsing reads phrases like "3-5 years" and skips optional asks and company-age phrases it recognizes; an unusual JD layout can still cause a false skip.
 - Dice and ZipRecruiter (remote roles open globally) are not wired in v1.
 - Naukri, LinkedIn and Instahyre block the cloud fetcher, so they run in the built-in browser on the Mac, signed out and read-only. A sign-in wall or CAPTCHA skips that source for the night.

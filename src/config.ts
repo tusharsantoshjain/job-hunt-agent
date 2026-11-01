@@ -37,7 +37,7 @@ export interface Config {
   sheet: { spreadsheet_id: string; tab: string; first_data_row: number; tiers: string[] };
   web?: { source: string; url: string; terms: string[]; cities?: Record<string, string> }[];
   redact_terms: string[];
-  nightly: { hour: number; minute: number };
+  timezone: string; // IANA zone that decides the run's day, e.g. "Asia/Kolkata"; the Cowork shell runs in UTC
 }
 
 const NUMS: [keyof Config['filters'], number, number][] = [
@@ -56,15 +56,23 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
   const c = raw as Config;
   const errs: string[] = [];
   if (!c || typeof c !== 'object') throw new Error('config: not an object');
-  if (!Array.isArray(c.search?.queries) || !c.search.queries.length) errs.push('search.queries must be a non-empty list');
-  if (!Array.isArray(c.search?.cities)) errs.push('search.cities must be a list');
+  const strings = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === 'string' && s.trim() !== '');
+  if (!strings(c.search?.queries)) errs.push('search.queries must be a non-empty list of strings');
+  if (!strings(c.search?.cities)) errs.push('search.cities must be a non-empty list of strings');
+  for (const [i, w] of (c.web ?? []).entries()) {
+    if (!w?.source || !/^https:\/\/.*\{q\}/.test(w.url ?? '') || !strings(w.terms)) errs.push(`web[${i}] needs source, an https url with {q}, and terms`);
+  }
   for (const [k, lo, hi] of NUMS) {
     const v = c.filters?.[k];
     if (typeof v !== 'number' || v < lo || v > hi) errs.push(`filters.${k} must be a number in ${lo}..${hi}`);
   }
-  if (!/^\d{4}-\d{2}$/.test(c.filters?.experience_since ?? '')) errs.push('filters.experience_since must be "YYYY-MM"');
-  if (typeof c.fit?.min_score !== 'number' || typeof c.fit?.max_matches_per_night !== 'number') errs.push('fit.min_score and fit.max_matches_per_night are required');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(c.filters?.experience_since ?? '')) errs.push('filters.experience_since must be "YYYY-MM"');
+  const fit = c.fit ?? ({} as Config['fit']);
+  if (typeof fit.min_score !== 'number' || fit.min_score < 0 || fit.min_score > 100) errs.push('fit.min_score must be a number in 0..100');
+  if (!Number.isInteger(fit.max_matches_per_night) || fit.max_matches_per_night < 1) errs.push('fit.max_matches_per_night must be a whole number, 1 or more');
   if (!c.sheet?.spreadsheet_id || !c.sheet?.tab) errs.push('sheet.spreadsheet_id and sheet.tab are required');
+  const timezone = c.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  try { new Intl.DateTimeFormat('en-CA', { timeZone: timezone }); } catch { errs.push(`timezone "${timezone}" is not a valid IANA zone`); }
   if (errs.length) throw new Error(`config invalid:\n- ${errs.join('\n- ')}`);
   const abs = (p: string) => (isAbsolute(p) ? p : join(repo, p));
   return {
@@ -74,7 +82,7 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
     profile_path: abs(c.profile_path ?? 'config/profile.md'),
     redact_terms: c.redact_terms ?? [],
     company_refresh_days: c.company_refresh_days ?? 30,
-    nightly: c.nightly ?? { hour: 2, minute: 17 },
+    timezone,
   };
 }
 

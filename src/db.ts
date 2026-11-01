@@ -89,8 +89,8 @@ export interface CompanyRow {
   salary_source: string | null; page_url: string | null; source: string | null; pinned: number; checked_at: string | null;
 }
 
-export const jobsWithStatus = (db: DatabaseSync, ...st: JobStatus[]) =>
-  db.prepare(`SELECT * FROM jobs WHERE status IN (${st.map(() => '?').join(',')}) ORDER BY id`).all(...st) as unknown as JobRow[];
+export const jobsWithStatus = (db: DatabaseSync, ...statuses: JobStatus[]) =>
+  db.prepare(`SELECT * FROM jobs WHERE status IN (${statuses.map(() => '?').join(',')}) ORDER BY id`).all(...statuses) as unknown as JobRow[];
 
 export const setStatus = (db: DatabaseSync, id: number, status: JobStatus, reason: string | null = null, now = new Date()) =>
   db.prepare('UPDATE jobs SET status = ?, reason = ?, updated_at = ? WHERE id = ?').run(status, reason, now.toISOString(), id);

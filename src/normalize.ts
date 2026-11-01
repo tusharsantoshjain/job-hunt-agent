@@ -2,34 +2,20 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
 import { getCompany } from './db.ts';
-import { companyProblem, locationProblem, titleProblem, yearsProblem } from './gate.ts';
+import { companyProblem, FRESHER_ROLE, isExcluded, locationProblem, titleProblem, yearsProblem } from './gate.ts';
+import { cityOf, companyKey, normalizeText } from './names.ts';
 
 /** A search result before details are fetched. Written by the scout skill. */
 export interface Hit { source: string; url: string; company: string; title: string; location: string; postedAt?: string | null; externalId?: string | null; experience?: string | null }
 /** A posting with its JD. Written by the scout skill into data/inbox/postings-*.json. */
 export interface RawPosting extends Hit { jdText: string; salaryText?: string | null; remote?: boolean }
 
-const SUFFIX = /\b(private|pvt|limited|ltd|inc|llc|llp|corp|corporation|co|company|plc|gmbh|india|technologies|technology|solutions|services|global|group|labs?)\b/g;
-
-export function companyKey(cfg: Config, name: string): string {
-  const canon = cfg.filters.company_aliases[name.trim()] ?? name;
-  return canon.toLowerCase().replace(/['’]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9 ]/g, ' ').replace(SUFFIX, ' ').replace(/\s+/g, ' ').trim();
-}
-
-export function cityOf(cfg: Config, location: string): string | null {
-  const loc = location.toLowerCase();
-  if (/\bremote\b/.test(loc)) return 'remote';
-  for (const [alias, city] of Object.entries(cfg.search.city_aliases)) if (loc.includes(alias.toLowerCase())) return city;
-  return cfg.search.cities.find((c) => loc.includes(c.toLowerCase())) ?? null;
-}
-
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 // Indeed short links change on every call, so Indeed jobs are keyed by company/title/city. Other sources have stable URLs:
 // keying them by URL keeps five different "Software Engineer" postings at one company apart.
 export const jobKey = (cfg: Config, p: Hit) =>
-  p.source === 'indeed' ? `${companyKey(cfg, p.company)}|${norm(p.title)}|${cityOf(cfg, p.location) ?? norm(p.location)}` : `${p.source}|${p.url.split('?')[0]}`;
+  p.source === 'indeed' ? `${companyKey(cfg, p.company)}|${normalizeText(p.title)}|${cityOf(cfg, p.location) ?? normalizeText(p.location)}` : `${p.source}|${p.url.split('?')[0]}`;
 // Same JD reposted under another company label or URL is the same job.
-export const jdHash = (jd: string) => (jd.trim().length < 200 ? null : createHash('sha1').update(norm(jd).slice(0, 1500)).digest('hex'));
+export const jdHash = (jd: string) => (jd.trim().length < 200 ? null : createHash('sha1').update(normalizeText(jd).slice(0, 1500)).digest('hex'));
 
 const MONTHS: Record<string, number> = { jan: 0, feb: 1, mar: 2, apr: 3, may: 4, jun: 5, jul: 6, aug: 7, sep: 8, oct: 9, nov: 10, dec: 11 };
 
@@ -60,17 +46,16 @@ export function prefilter(cfg: Config, db: DatabaseSync, hits: Hit[], now = new 
   const skipped: Record<string, number> = {};
   const skip = (why: string) => { skipped[why] = (skipped[why] ?? 0) + 1; };
   const known = db.prepare('SELECT 1 FROM jobs WHERE key = ?');
-  const excluded = new Set(cfg.filters.exclude_companies.map((c) => companyKey(cfg, c)));
   const seen = new Set<string>();
   for (const h of hits) {
     const key = jobKey(cfg, h);
     const posted = parsePosted(h.postedAt, now);
     if (seen.has(key) || known.get(key)) skip('known');
     else if (posted && ageDays(posted, now) > cfg.filters.max_age_days) skip('older than max_age_days');
-    else if (excluded.has(companyKey(cfg, h.company))) skip('excluded company');
+    else if (isExcluded(cfg, h.company)) skip('excluded company');
     else if (titleProblem(h.title)) skip('title level');
     else if (locationProblem(cfg, h.location, '')) skip('location');
-    else if (h.experience && yearsProblem(cfg, h.experience, now)?.startsWith('asks')) skip('asks more years than mine');
+    else if (h.experience && ![null, FRESHER_ROLE].includes(yearsProblem(cfg, h.experience, now))) skip('asks more years than mine');
     else {
       const co = getCompany(db, companyKey(cfg, h.company));
       if (co?.checked_at && companyProblem(cfg, co)) skip('company fails filters');
@@ -94,7 +79,7 @@ export const httpLinkCheck: LinkCheck = async (url) => {
 
 export interface IngestReport { received: number; added: number; duplicate: number; stale: number; dead: number; invalid: number }
 
-function valid(p: RawPosting): boolean {
+function isValidPosting(p: RawPosting): boolean {
   return [p.source, p.url, p.company, p.title, p.location].every((v) => typeof v === 'string' && v.trim() !== '') && typeof p.jdText === 'string' && /^https?:\/\//.test(p.url);
 }
 
@@ -105,7 +90,7 @@ export async function ingestPostings(cfg: Config, db: DatabaseSync, postings: Ra
   const insert = db.prepare(`INSERT INTO jobs (key, jd_hash, source, url, external_id, company, company_key, title, location, posted_at, jd_text, salary_text, remote, status, reason, first_seen, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   for (const p of postings) {
-    if (!valid(p)) { rep.invalid++; continue; }
+    if (!isValidPosting(p)) { rep.invalid++; continue; }
     const key = jobKey(cfg, p);
     const hash = jdHash(p.jdText);
     if (byKey.get(key) || (hash && byHash.get(hash))) { rep.duplicate++; continue; }
@@ -126,7 +111,7 @@ export async function ingestPostings(cfg: Config, db: DatabaseSync, postings: Ra
 // Indeed connector results, saved verbatim by the scout (raw markdown, or the {"result": "..."} wrapper).
 const unwrap = (raw: string): string => { try { const j = JSON.parse(raw); return typeof j?.result === 'string' ? j.result : raw; } catch { return raw; } };
 const field = (block: string, name: string) => block.match(new RegExp(`\\*\\*${name}:\\*\\*\\s*(.*)`))?.[1]?.trim() ?? '';
-const none = (v: string) => (!v || /^(n\/a|none|null)$/i.test(v) ? null : v);
+const nullIfBlank = (v: string) => (!v || /^(n\/a|none|null)$/i.test(v) ? null : v);
 
 /** search_jobs output -> hits. */
 export function parseIndeedSearch(raw: string): Hit[] {
@@ -146,5 +131,5 @@ export function parseIndeedDetails(raw: string): RawPosting | null {
   if (!title || !url || !comp) return null;
   const jd = comp[1]!.trim();
   return { source: 'indeed', title, url, externalId: field(md, 'Job Id') || null, company: field(md, 'Company'), location: field(md, 'Location'),
-    postedAt: field(md, 'Posted on') || null, salaryText: none(field(md, 'Compensation')), jdText: jd, remote: /\bremote\b/i.test(field(md, 'Location')) };
+    postedAt: field(md, 'Posted on') || null, salaryText: nullIfBlank(field(md, 'Compensation')), jdText: jd, remote: /\bremote\b/i.test(field(md, 'Location')) };
 }

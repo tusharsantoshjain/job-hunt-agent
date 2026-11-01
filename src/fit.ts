@@ -27,12 +27,13 @@ export interface FitResult {
   reviewer: { agree: boolean; score: number; note: string };
 }
 
-const pct = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+const isPercent = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
 
-function check(r: FitResult): string | null {
+/** Name of the first invalid field, or null when the result is usable. */
+function fitResultProblem(r: FitResult): string | null {
   if (!Number.isInteger(r?.jobId)) return 'jobId';
-  if (!pct(r.score) || !pct(r.reviewer?.score)) return 'score';
-  if (!r.dimensions || !['skills', 'years', 'domain', 'seniority'].every((k) => pct(r.dimensions[k as keyof FitResult['dimensions']]))) return 'dimensions';
+  if (!isPercent(r.score) || !isPercent(r.reviewer?.score)) return 'score';
+  if (!r.dimensions || !['skills', 'years', 'domain', 'seniority'].every((k) => isPercent(r.dimensions[k as keyof FitResult['dimensions']]))) return 'dimensions';
   if (!Array.isArray(r.gaps) || !r.gaps.every((g) => typeof g === 'string')) return 'gaps';
   if (typeof r.why !== 'string' || typeof r.reviewer.note !== 'string') return 'why/note';
   return null;
@@ -44,7 +45,7 @@ export function ingestFit(cfg: Config, db: DatabaseSync, results: FitResult[], n
   const get = db.prepare('SELECT status FROM jobs WHERE id = ?');
   const upd = db.prepare('UPDATE jobs SET status = ?, fit_score = ?, fit_json = ?, updated_at = ? WHERE id = ?');
   for (const r of results) {
-    const bad = check(r);
+    const bad = fitResultProblem(r);
     const row = bad ? undefined : (get.get(r.jobId) as { status: string } | undefined);
     if (bad || row?.status !== 'candidate') { rep.rejected.push(`${r?.jobId}: ${bad ?? 'not a candidate'}`); continue; }
     const final = Math.round(r.reviewer.score);

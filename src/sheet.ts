@@ -2,7 +2,7 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
 import { getCompany, jobsWithStatus, type JobRow } from './db.ts';
 import type { FitResult } from './fit.ts';
-import { companyKey } from './normalize.ts';
+import { companyKey } from './names.ts';
 import { scrub } from './scrub.ts';
 
 // Columns of the "MNC Pipeline" tab, A..K. Stage and Source must match the tab's dropdowns.
@@ -12,8 +12,10 @@ const SOURCE: Record<string, string> = { indeed: 'Indeed', careers: 'Career page
 export interface SheetOp { range: string; values: string[][] }
 export interface SheetPlan { spreadsheetId: string; valueInputOption: 'USER_ENTERED'; ops: SheetOp[]; jobIds: number[]; alreadyThere: number[] }
 
-const q = (s: string) => s.replace(/"/g, '""');
-export const roleCell = (j: Pick<JobRow, 'url' | 'title'>) => `=HYPERLINK("${q(j.url)}","${q(j.title)}")`;
+const escapeQuotes = (s: string) => s.replace(/"/g, '""');
+/** Scraped text goes in with USER_ENTERED; a leading = + - @ would run as a formula, so it is written as plain text. */
+export const plain = (s: string) => (/^[=+\-@]/.test(s) ? `'${s}` : s);
+export const roleCell = (j: Pick<JobRow, 'url' | 'title'>) => `=HYPERLINK("${escapeQuotes(j.url)}","${escapeQuotes(j.title)}")`;
 
 export function notesFor(cfg: Config, j: JobRow): string {
   const fit = j.fit_json ? (JSON.parse(j.fit_json) as FitResult) : null;
@@ -52,10 +54,10 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
       const old = rows[slot]![COL.notes]?.trim();
       plan.ops.push({ range: `${tab}!C${n}`, values: [[roleCell(j)]] });
       plan.ops.push({ range: `${tab}!E${n}`, values: [[source]] });
-      plan.ops.push({ range: `${tab}!K${n}`, values: [[old ? `${old} ${notes}` : notes]] });
+      plan.ops.push({ range: `${tab}!K${n}`, values: [[plain(old ? `${old} ${notes}` : notes)]] });
     } else {
       const tier = getCompany(db, j.company_key)?.tier ?? '';
-      plan.ops.push({ range: `${tab}!A${next}:K${next}`, values: [[j.company, tier, roleCell(j), j.location, source, '', '', 'To apply', '', '', notes]] });
+      plan.ops.push({ range: `${tab}!A${next}:K${next}`, values: [[plain(j.company), plain(tier), roleCell(j), plain(j.location), source, '', '', 'To apply', '', '', plain(notes)]] });
       next++;
     }
     plan.jobIds.push(j.id);

@@ -3,7 +3,7 @@ name: nightly
 description: The job-hunt-agent run. Plans tonight's searches, scouts Indeed, Naukri, LinkedIn Jobs, Instahyre and careers pages, filters, scores fit with a judge and a second reviewer, and writes the morning report. Used by the Cowork scheduled task, or for "run the job search now".
 ---
 
-You run inside Cowork with the Indeed connector, the built-in browser (Claude_Browser tools; load them all with one ToolSearch `mcp__remote-devices__Claude_Browser__`) and a shell on Tushar's Mac (`device_bash`). The repo is `$HOME/mnt/Developer/LearningProjects/job-hunt-agent`; start every shell command with `cd $HOME/mnt/Developer/LearningProjects/job-hunt-agent &&`. Plain code (`bin/jha`) does all filtering, deduping and storage. You only fetch, copy and judge.
+You run inside Cowork with the Indeed connector, the built-in browser (Claude_Browser tools; load them all with one ToolSearch `mcp__remote-devices__Claude_Browser__`) and a shell on the user's computer (`device_bash`). Find the repo once with `find $HOME/mnt -maxdepth 5 -path '*/job-hunt-agent/bin/jha' -print -quit` (the repo is two folders up from that file); start every shell command with `cd <repo> &&`. Plain code (`bin/jha`) does all filtering, deduping and storage. You only fetch, copy and judge.
 
 Set `D=data/inbox/raw/<day>` once you know the day (step 1). Save connector output **verbatim** with a quoted heredoc so nothing is retyped wrong:
 ```
@@ -50,7 +50,7 @@ Write the file (an empty array is fine), run `bin/jha ingest data/inbox/careers-
 
 ## 7. Fit judge and reviewer
 Split candidates into batches of 5. For each batch N, write the batch with `python3 -c` (slice of candidates.json) to `data/run/batch-N.json`.
-For each batch start a subagent (general-purpose) whose prompt is: the full text of `agents/fit-judge.md` (read it with `cat`), then "Read data/run/batch-N.json and config/profile.md in $HOME/mnt/Developer/LearningProjects/job-hunt-agent with device_bash. Write your JSON array to data/run/fit-judged-N.json with a quoted heredoc. Reply only with the file path."
+For each batch start a subagent (general-purpose) whose prompt is: the full text of `agents/fit-judge.md` (read it with `cat`), then "Read data/run/batch-N.json and config/profile.md in <repo> with device_bash. Write your JSON array to data/run/fit-judged-N.json with a quoted heredoc. Reply only with the file path."
 When a judge finishes, start a reviewer subagent the same way with `agents/fit-reviewer.md`, reading the batch, the judged file and the profile, writing `data/run/fit-reviewed-N.json`.
 Run at most 3 subagents at a time. Do not change scores yourself. Then `bin/jha fit-ingest`; if it reports a file unreadable, rerun that batch's reviewer once and run `fit-ingest` again.
 

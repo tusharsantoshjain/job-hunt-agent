@@ -3,7 +3,7 @@ name: review
 description: Morning review of job matches. Shows each match, records my approve or reject with a reason, then writes approved jobs to the MNC Pipeline tab of my Google Sheet. Use for "review matches", "morning report", "job matches".
 ---
 
-In Cowork, run every command with `device_bash` as `cd $HOME/mnt/Developer/LearningProjects/job-hunt-agent && ...`. In Claude Code, run from the repo root.
+In Cowork, find the repo once with `find $HOME/mnt -maxdepth 5 -path '*/job-hunt-agent/bin/jha' -print -quit` (two folders up from that file) and run every command with `device_bash` as `cd <repo> && ...`. In Claude Code, run from the repo root.
 
 ## Steps
 1. Run `bin/jha pending --json`. If it is empty, say "No matches waiting" and go to step 4 (there may still be approved jobs to sync).

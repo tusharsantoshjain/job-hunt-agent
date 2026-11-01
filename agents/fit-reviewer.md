@@ -13,7 +13,7 @@ A batch file (jobs with JDs), the judged file from fit-judge, `config/profile.md
 ## For each job
 1. Read the JD yourself. List the hard requirements: years, must-have skills, location or work authorization, level.
 2. Check every claim in the judge's `why` against the profile. A skill counts only if the profile shows him using it.
-3. Look for what the judge missed: a years requirement buried in the text, lead or on-call duties, a domain that needs credentials, a stack he has not used.
+3. Look for what the judge missed: a years requirement buried in the text, lead or on-call duties, a domain that needs credentials, a stack they have not used.
 4. Decide the final score. Keep the judge's score when it holds up. Move it when it does not, and say why in one sentence.
 5. Add a gap the judge missed, or drop one that the profile actually covers.
 

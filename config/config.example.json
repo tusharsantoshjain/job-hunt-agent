@@ -1,12 +1,13 @@
 {
+  "timezone": "Asia/Kolkata",
   "profile_path": "config/profile.md",
   "vault": {
-    "root": "/Users/you/Developer/ObsidianCore",
+    "root": "/path/to/your/notes-vault",
     "folders": ["10-Work", "20-Projects"]
   },
   "search": {
     "country": "IN",
-    "queries": ["Software Engineer II", "SDE 2 Java Spring Boot", "Full Stack Engineer Node.js", "Software Development Engineer Angular"],
+    "queries": ["Software Engineer", "SDE 1", "Software Development Engineer", "Full Stack Engineer Node.js", "Java Developer"],
     "cities": ["Bengaluru", "Hyderabad", "Pune", "Gurugram", "Noida"],
     "city_aliases": { "Bangalore": "Bengaluru", "Gurgaon": "Gurugram" },
     "include_remote": true,
@@ -41,10 +42,9 @@
   "web": [
     { "source": "naukri", "url": "https://www.naukri.com/{q}-jobs-in-{city}?experience={years}", "terms": ["software-engineer", "full-stack-developer"],
       "cities": { "Bengaluru": "bengaluru", "Hyderabad": "hyderabad", "Pune": "pune", "Gurugram": "gurugram", "Noida": "noida" } },
-    { "source": "linkedin", "url": "https://in.linkedin.com/jobs/search?keywords={q}&location={city}&f_E=2%2C3&f_TPR=r2592000", "terms": ["Software Engineer II", "Full Stack Engineer"] },
+    { "source": "linkedin", "url": "https://in.linkedin.com/jobs/search?keywords={q}&location={city}&f_E=2%2C3&f_TPR=r2592000", "terms": ["Software Engineer", "Full Stack Engineer"] },
     { "source": "instahyre", "url": "https://www.instahyre.com/search-jobs/?skills={q}&locations={city}&years={years}", "terms": ["Node.js", "Java", "Angular"],
       "cities": { "Bengaluru": "Bangalore", "Hyderabad": "Hyderabad", "Pune": "Pune", "Gurugram": "Gurgaon", "Noida": "Noida" } }
   ],
-  "redact_terms": ["internal-project-name", "TICKET-"],
-  "nightly": { "hour": 2, "minute": 17 }
+  "redact_terms": ["internal-project-name", "TICKET-"]
 }

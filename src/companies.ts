@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
 import type { CompanyRow } from './db.ts';
-import { companyKey } from './normalize.ts';
+import { companyKey, lookupByCompany } from './names.ts';
 
 /** Written by the scout skill into data/inbox/companies-*.json from Indeed company data. */
 export interface RawCompany {
@@ -24,12 +24,28 @@ export function parseEmployees(v: string | number | null | undefined): number | 
   return m ? +m[0] : null;
 }
 
-const rating = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 5 ? v : null);
-const b = (v: boolean | null | undefined) => (v === true ? 1 : v === false ? 0 : null);
+const validRating = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 5 ? v : null);
+const toFlag = (v: boolean | null | undefined) => (v === true ? 1 : v === false ? 0 : null);
+
+/** filters.mnc_overrides entry for this company, or null when there is none. */
+export function mncOverride(cfg: Config, name: string): boolean | null {
+  const override = lookupByCompany(cfg, cfg.filters.mnc_overrides, name);
+  return typeof override === 'boolean' ? override : null;
+}
+
+/** MNC status as the filters see it: my override first, then the cached verdict. */
+export const isMnc = (cfg: Config, co: Pick<CompanyRow, 'name' | 'mnc'>): boolean | null =>
+  mncOverride(cfg, co.name) ?? (co.mnc === null ? null : co.mnc === 1);
+
+/** My own note of 2-year pay at this company (filters.salary_2y_lpa), or null. */
+export function manualPayLpa(cfg: Config, name: string): number | null {
+  const pay = lookupByCompany(cfg, cfg.filters.salary_2y_lpa, name);
+  return typeof pay === 'number' ? pay : null;
+}
 
 export function mncOf(cfg: Config, c: Pick<CompanyRow, 'name' | 'hq_country' | 'employees' | 'listed'>): boolean | null {
-  const o = cfg.filters.mnc_overrides[c.name];
-  if (typeof o === 'boolean') return o;
+  const override = mncOverride(cfg, c.name);
+  if (override !== null) return override;
   if (!c.hq_country) return null;
   if (c.hq_country.toUpperCase() !== 'IN') return (c.employees ?? 0) >= cfg.filters.min_employees;
   // shortcut: an Indian company counts only when listed and big; product vs services is left to the salary rule and the fit judge.
@@ -45,12 +61,12 @@ export function upsertCompanies(cfg: Config, db: DatabaseSync, list: RawCompany[
       salary_avg_lpa=excluded.salary_avg_lpa, salary_source=excluded.salary_source, page_url=excluded.page_url, source=excluded.source, checked_at=excluded.checked_at`);
   for (const r of list) {
     if (typeof r?.name !== 'string' || !r.name.trim()) { invalid++; continue; }
-    const row = { name: r.name.trim(), hq_country: r.hqCountry?.trim().toUpperCase() || null, employees: parseEmployees(r.employees), listed: b(r.listed) };
+    const row = { name: r.name.trim(), hq_country: r.hqCountry?.trim().toUpperCase() || null, employees: parseEmployees(r.employees), listed: toFlag(r.listed) };
     const tier = r.tier && cfg.sheet.tiers.includes(r.tier) ? r.tier : null;
-    const sal = typeof r.salaryAvgLpa === 'number' && r.salaryAvgLpa > 0 ? r.salaryAvgLpa : null;
+    const salaryAvg = typeof r.salaryAvgLpa === 'number' && r.salaryAvgLpa > 0 ? r.salaryAvgLpa : null;
     const mnc = mncOf(cfg, row);
     up.run(companyKey(cfg, row.name), row.name, mnc === null ? null : mnc ? 1 : 0, tier, row.hq_country, row.employees, row.listed,
-      rating(r.ratingOverall), rating(r.ratingWlb), sal, sal ? 'indeed-avg-all-levels' : null, r.pageUrl ?? null, r.source ?? 'indeed', now.toISOString());
+      validRating(r.ratingOverall), validRating(r.ratingWlb), salaryAvg, salaryAvg ? 'indeed-avg-all-levels' : null, r.pageUrl ?? null, r.source ?? 'indeed', now.toISOString());
     saved++;
   }
   return { saved, invalid };

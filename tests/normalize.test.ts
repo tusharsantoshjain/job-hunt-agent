@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { upsertCompanies } from '../src/companies.ts';
-import { cityOf, companyKey, ingestPostings, parsePosted, prefilter } from '../src/normalize.ts';
+import { cityOf, companyKey } from '../src/names.ts';
+import { ingestPostings, parsePosted, prefilter } from '../src/normalize.ts';
 import { memDb, NOW, okLink, posting, testConfig } from './helpers.ts';
 
 test('parsePosted handles Indeed, short and ISO dates', () => {
