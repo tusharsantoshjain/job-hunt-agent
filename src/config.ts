@@ -44,8 +44,12 @@ export interface Config {
 }
 
 const NUMS: [keyof Config['filters'], number, number][] = [
-  ['max_age_days', 1, 365], ['salary_floor_lpa', 0, 200], ['rating_overall_min', 0, 5], ['rating_wlb_min', 0, 5],
-  ['min_years', 0, 30], ['min_employees', 0, 1e7],
+  ['max_age_days', 1, 365],
+  ['salary_floor_lpa', 0, 200],
+  ['rating_overall_min', 0, 5],
+  ['rating_wlb_min', 0, 5],
+  ['min_years', 0, 30],
+  ['min_employees', 0, 1e7],
 ];
 
 /** My experience in years, to the nearest half year, from filters.experience_since. */
@@ -59,12 +63,15 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
   const c = raw as Config;
   const errs: string[] = [];
   if (!c || typeof c !== 'object') throw new Error('config: not an object');
-  const strings = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === 'string' && s.trim() !== '');
+  const strings = (v: unknown) =>
+    Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === 'string' && s.trim() !== '');
   if (!strings(c.search?.queries)) errs.push('search.queries must be a non-empty list of strings');
   if (!strings(c.search?.cities)) errs.push('search.cities must be a non-empty list of strings');
-  if (!/^[A-Za-z]{2}$/.test(c.search?.country ?? '')) errs.push('search.country must be a two-letter country code, e.g. "IN"');
+  if (!/^[A-Za-z]{2}$/.test(c.search?.country ?? ''))
+    errs.push('search.country must be a two-letter country code, e.g. "IN"');
   for (const [i, w] of (c.web ?? []).entries()) {
-    if (!w?.source || !/^https:\/\/.*\{q\}/.test(w.url ?? '') || !strings(w.terms)) errs.push(`web[${i}] needs source, an https url with {q}, and terms`);
+    if (!w?.source || !/^https:\/\/.*\{q\}/.test(w.url ?? '') || !strings(w.terms))
+      errs.push(`web[${i}] needs source, an https url with {q}, and terms`);
   }
   for (const [i, b] of (c.search?.ats_boards ?? []).entries()) {
     const problem = boardProblem(b);
@@ -74,14 +81,24 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
     const v = c.filters?.[k];
     if (typeof v !== 'number' || v < lo || v > hi) errs.push(`filters.${k} must be a number in ${lo}..${hi}`);
   }
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(c.filters?.experience_since ?? '')) errs.push('filters.experience_since must be "YYYY-MM"');
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(c.filters?.experience_since ?? ''))
+    errs.push('filters.experience_since must be "YYYY-MM"');
   const fit = c.fit ?? ({} as Config['fit']);
-  if (typeof fit.min_score !== 'number' || fit.min_score < 0 || fit.min_score > 100) errs.push('fit.min_score must be a number in 0..100');
-  if (!Number.isInteger(fit.max_matches_per_night) || fit.max_matches_per_night < 1) errs.push('fit.max_matches_per_night must be a whole number, 1 or more');
-  if (!strings(c.filters?.company_types)) errs.push('filters.company_types must list some of mnc, indian_product, funded_startup, early_startup, it_services, or be ["any"]');
+  if (typeof fit.min_score !== 'number' || fit.min_score < 0 || fit.min_score > 100)
+    errs.push('fit.min_score must be a number in 0..100');
+  if (!Number.isInteger(fit.max_matches_per_night) || fit.max_matches_per_night < 1)
+    errs.push('fit.max_matches_per_night must be a whole number, 1 or more');
+  if (!strings(c.filters?.company_types))
+    errs.push(
+      'filters.company_types must list some of mnc, indian_product, funded_startup, early_startup, it_services, or be ["any"]',
+    );
   if (!c.sheet?.spreadsheet_id || !c.sheet?.tab) errs.push('sheet.spreadsheet_id and sheet.tab are required');
   const timezone = c.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
-  try { new Intl.DateTimeFormat('en-CA', { timeZone: timezone }); } catch { errs.push(`timezone "${timezone}" is not a valid IANA zone`); }
+  try {
+    new Intl.DateTimeFormat('en-CA', { timeZone: timezone });
+  } catch {
+    errs.push(`timezone "${timezone}" is not a valid IANA zone`);
+  }
   if (errs.length) throw new Error(`config invalid:\n- ${errs.join('\n- ')}`);
   const abs = (p: string) => (isAbsolute(p) ? p : join(repo, p));
   return {

@@ -3,7 +3,9 @@ import type { Config } from './config.ts';
 import { pendingMatches } from './fit.ts';
 import { scrub } from './scrub.ts';
 
-export interface RunStats { lines: string[] }
+export interface RunStats {
+  lines: string[];
+}
 
 /** Morning report: matches waiting for my decision, then what the night did. */
 export function renderReport(cfg: Config, db: DatabaseSync, day: string, run: RunStats): string {
@@ -12,7 +14,10 @@ export function renderReport(cfg: Config, db: DatabaseSync, day: string, run: Ru
   const out = [`# Job matches ${day}`, ''];
   if (!matches.length) out.push('No new matches. Fewer, better.', '');
   else {
-    out.push(`${matches.length} to review${waiting > matches.length ? ` (${waiting - matches.length} more queued)` : ''}. Run \`/job-hunt-agent:review\` to approve or reject.`, '');
+    out.push(
+      `${matches.length} to review${waiting > matches.length ? ` (${waiting - matches.length} more queued)` : ''}. Run \`/job-hunt-agent:review\` to approve or reject.`,
+      '',
+    );
     for (const m of matches) {
       const flags = JSON.parse(m.flags) as string[];
       out.push(

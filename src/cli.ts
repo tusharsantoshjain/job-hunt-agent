@@ -5,7 +5,22 @@ import { seedFromSheet, upsertCompanies, type RawCompany } from './companies.ts'
 import { openDb } from './db.ts';
 import { decide, pendingMatches } from './fit.ts';
 import {
-  atsStep, buildPlan, companiesDueStep, doctorIssues, fitStep, gateStep, hitsStep, ingestStep, jdStep, markCareers, note, paths, readJsonFile, reportStep, statusCounts, uninstallNightly,
+  atsStep,
+  buildPlan,
+  companiesDueStep,
+  doctorIssues,
+  fitStep,
+  gateStep,
+  hitsStep,
+  ingestStep,
+  jdStep,
+  markCareers,
+  note,
+  paths,
+  readJsonFile,
+  reportStep,
+  statusCounts,
+  uninstallNightly,
 } from './routine.ts';
 import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type RoleCell } from './sheet.ts';
 
@@ -42,12 +57,24 @@ async function main(argv: string[]) {
   switch (cmd) {
     case 'plan': {
       const plan = buildPlan(cfg, new Date());
-      return print({ day: plan.day, searches: plan.searches.length, careers: plan.careers, planFile: join(paths(cfg).run, 'plan.json') });
+      return print({
+        day: plan.day,
+        searches: plan.searches.length,
+        careers: plan.careers,
+        planFile: join(paths(cfg).run, 'plan.json'),
+      });
     }
     case 'hits': {
       const r = hitsStep(cfg, db, args[0], args.includes('--final'));
       // Indeed short links change on every call, so Indeed hits are listed by job id only.
-      const keep = r.keep.map((h) => ({ source: h.source, externalId: h.externalId, url: h.source === 'indeed' ? undefined : h.url, company: h.company, title: h.title, location: h.location }));
+      const keep = r.keep.map((h) => ({
+        source: h.source,
+        externalId: h.externalId,
+        url: h.source === 'indeed' ? undefined : h.url,
+        company: h.company,
+        title: h.title,
+        location: h.location,
+      }));
       return print({ hits: r.hits, skipped: r.skipped, keep });
     }
     case 'ingest':
@@ -71,12 +98,16 @@ async function main(argv: string[]) {
     case 'pending': {
       const matches = pendingMatches(cfg, db);
       if (args.includes('--json')) return print(matches.map(({ jd_text: _jd, fit_json: _fit, ...job }) => job));
-      return print(matches.map((j) => `${j.id}\t${j.fit_score}\t${j.company}\t${j.title}\t${j.url}`).join('\n') || 'nothing pending');
+      return print(
+        matches.map((j) => `${j.id}\t${j.fit_score}\t${j.company}\t${j.title}\t${j.url}`).join('\n') ||
+          'nothing pending',
+      );
     }
     case 'decide': {
       const [id, verdict, ...why] = args;
       const jobId = Number(id);
-      if (!Number.isInteger(jobId) || jobId <= 0 || (verdict !== 'approve' && verdict !== 'reject')) throw new Error('usage: decide <jobId> approve|reject ["reason"]');
+      if (!Number.isInteger(jobId) || jobId <= 0 || (verdict !== 'approve' && verdict !== 'reject'))
+        throw new Error('usage: decide <jobId> approve|reject ["reason"]');
       decide(db, jobId, verdict, why.join(' ').trim() || null);
       return print(`job ${id}: ${verdict}d`);
     }
@@ -91,7 +122,10 @@ async function main(argv: string[]) {
     case 'sheet-links': {
       const ops = linkFixOps(cfg, readJsonFile<RoleCell[]>(args[0]));
       const out = join(paths(cfg).run, 'sheet-links.json');
-      writeFileSync(out, JSON.stringify({ spreadsheetId: cfg.sheet.spreadsheet_id, valueInputOption: 'USER_ENTERED', ops }, null, 2));
+      writeFileSync(
+        out,
+        JSON.stringify({ spreadsheetId: cfg.sheet.spreadsheet_id, valueInputOption: 'USER_ENTERED', ops }, null, 2),
+      );
       return print({ planFile: out, rowsToLink: ops.length, ops });
     }
     case 'sheet-ack':
@@ -116,4 +150,7 @@ async function main(argv: string[]) {
   }
 }
 
-main(process.argv.slice(2)).catch((e: Error) => { console.error(e.message); process.exit(1); });
+main(process.argv.slice(2)).catch((e: Error) => {
+  console.error(e.message);
+  process.exit(1);
+});

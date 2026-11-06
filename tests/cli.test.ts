@@ -11,9 +11,14 @@ test('cli: decide rejects a non-numeric job id', () => {
   const cfg = testConfig();
   const file = join(cfg.data_dir, '..', 'config.json');
   writeFileSync(file, JSON.stringify(cfg));
-  const r = spawnSync(process.execPath, ['--no-warnings=ExperimentalWarning', join(REPO, 'src', 'cli.ts'), 'decide', 'abc', 'approve'], {
-    encoding: 'utf8', env: { ...process.env, JHA_CONFIG: file },
-  });
+  const r = spawnSync(
+    process.execPath,
+    ['--no-warnings=ExperimentalWarning', join(REPO, 'src', 'cli.ts'), 'decide', 'abc', 'approve'],
+    {
+      encoding: 'utf8',
+      env: { ...process.env, JHA_CONFIG: file },
+    },
+  );
   assert.equal(r.status, 1);
   assert.match(r.stderr, /usage: decide/);
 });

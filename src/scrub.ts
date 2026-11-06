@@ -7,6 +7,9 @@ export function scrub(cfg: Pick<Config, 'redact_terms'>, text: string): string {
   const terms = cfg.redact_terms.filter((t) => t.trim());
   if (!terms.length || !text) return text;
   // A term ending in "-" (like "TICKET-") also swallows the id after it.
-  const re = new RegExp(terms.map((t) => (t.endsWith('-') ? `${escapeRegex(t)}\\w*` : `\\b${escapeRegex(t)}\\b`)).join('|'), 'gi');
+  const re = new RegExp(
+    terms.map((t) => (t.endsWith('-') ? `${escapeRegex(t)}\\w*` : `\\b${escapeRegex(t)}\\b`)).join('|'),
+    'gi',
+  );
   return text.replace(re, '[internal]');
 }

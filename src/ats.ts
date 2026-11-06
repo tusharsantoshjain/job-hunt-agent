@@ -21,14 +21,23 @@ export function boardPage(b: AtsBoard): string {
 /** Browser script for one board. It resolves to a JSON array of postings for `bin/jha ingest`. */
 export function boardScript(cfg: Config, b: AtsBoard, known: string[], now = new Date()): string {
   const params = {
-    ...b, ...(b.ats === 'workday' ? workdayParts(b.board) : {}),
-    places: [...cfg.search.cities, ...Object.keys(cfg.search.city_aliases)].map((c) => c.toLowerCase()), home: homeCountry(cfg).toLowerCase(),
-    remote: cfg.search.include_remote, maxAgeDays: cfg.filters.max_age_days, now: now.getTime(),
+    ...b,
+    ...(b.ats === 'workday' ? workdayParts(b.board) : {}),
+    places: [...cfg.search.cities, ...Object.keys(cfg.search.city_aliases)].map((c) => c.toLowerCase()),
+    home: homeCountry(cfg).toLowerCase(),
+    remote: cfg.search.include_remote,
+    maxAgeDays: cfg.filters.max_age_days,
+    now: now.getTime(),
     known,
     // Workday ranks a whole company worldwide; naming the place in the search text keeps results local.
-    searches: cfg.search.queries.flatMap((q) => [...cfg.search.cities, ...(cfg.search.include_remote ? ['remote'] : [])].map((place) => `${q} ${place}`)),
-    senior: TOO_SENIOR.source, junior: TOO_JUNIOR.source, eng: ENGINEERING.source,
-    perBoard: PER_BOARD, jdMax: JD_MAX,
+    searches: cfg.search.queries.flatMap((q) =>
+      [...cfg.search.cities, ...(cfg.search.include_remote ? ['remote'] : [])].map((place) => `${q} ${place}`),
+    ),
+    senior: TOO_SENIOR.source,
+    junior: TOO_JUNIOR.source,
+    eng: ENGINEERING.source,
+    perBoard: PER_BOARD,
+    jdMax: JD_MAX,
   };
   return `(async () => {
 const P = ${JSON.stringify(params)};

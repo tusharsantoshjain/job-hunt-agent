@@ -7,7 +7,17 @@ import { DatabaseSync } from 'node:sqlite';
 // new -> candidate | filtered (gate)
 // candidate -> match | weak (fit judge)
 // match -> approved | rejected (me) ; approved -> synced (sheet writer)
-export type JobStatus = 'new' | 'stale' | 'dead' | 'filtered' | 'candidate' | 'match' | 'weak' | 'approved' | 'rejected' | 'synced';
+export type JobStatus =
+  | 'new'
+  | 'stale'
+  | 'dead'
+  | 'filtered'
+  | 'candidate'
+  | 'match'
+  | 'weak'
+  | 'approved'
+  | 'rejected'
+  | 'synced';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS jobs (
@@ -77,26 +87,59 @@ export function openDb(path: string): DatabaseSync {
   db.exec(SCHEMA);
   // Columns added after v1: older databases get them here.
   const have = new Set((db.prepare('PRAGMA table_info(companies)').all() as { name: string }[]).map((c) => c.name));
-  for (const col of ['business_model', 'funding_stage']) if (!have.has(col)) db.exec(`ALTER TABLE companies ADD COLUMN ${col} TEXT`);
+  for (const col of ['business_model', 'funding_stage'])
+    if (!have.has(col)) db.exec(`ALTER TABLE companies ADD COLUMN ${col} TEXT`);
   return db;
 }
 
 export interface JobRow {
-  id: number; key: string; jd_hash: string | null; source: string; url: string; external_id: string | null;
-  company: string; company_key: string; title: string; location: string; posted_at: string | null;
-  jd_text: string; salary_text: string | null; remote: number; status: JobStatus; reason: string | null;
-  flags: string; fit_score: number | null; fit_json: string | null; first_seen: string; updated_at: string;
+  id: number;
+  key: string;
+  jd_hash: string | null;
+  source: string;
+  url: string;
+  external_id: string | null;
+  company: string;
+  company_key: string;
+  title: string;
+  location: string;
+  posted_at: string | null;
+  jd_text: string;
+  salary_text: string | null;
+  remote: number;
+  status: JobStatus;
+  reason: string | null;
+  flags: string;
+  fit_score: number | null;
+  fit_json: string | null;
+  first_seen: string;
+  updated_at: string;
 }
 
 export interface CompanyRow {
-  key: string; name: string; mnc: number | null; tier: string | null; hq_country: string | null; employees: number | null;
-  listed: number | null; rating_overall: number | null; rating_wlb: number | null; salary_avg_lpa: number | null;
-  salary_source: string | null; page_url: string | null; source: string | null; pinned: number;
-  business_model: string | null; funding_stage: string | null; checked_at: string | null;
+  key: string;
+  name: string;
+  mnc: number | null;
+  tier: string | null;
+  hq_country: string | null;
+  employees: number | null;
+  listed: number | null;
+  rating_overall: number | null;
+  rating_wlb: number | null;
+  salary_avg_lpa: number | null;
+  salary_source: string | null;
+  page_url: string | null;
+  source: string | null;
+  pinned: number;
+  business_model: string | null;
+  funding_stage: string | null;
+  checked_at: string | null;
 }
 
 export const jobsWithStatus = (db: DatabaseSync, ...statuses: JobStatus[]) =>
-  db.prepare(`SELECT * FROM jobs WHERE status IN (${statuses.map(() => '?').join(',')}) ORDER BY id`).all(...statuses) as unknown as JobRow[];
+  db
+    .prepare(`SELECT * FROM jobs WHERE status IN (${statuses.map(() => '?').join(',')}) ORDER BY id`)
+    .all(...statuses) as unknown as JobRow[];
 
 export const getJob = (db: DatabaseSync, id: number) =>
   db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as unknown as JobRow | undefined;

@@ -10,8 +10,15 @@ const fx = (f: string) => readFileSync(join(REPO, 'tests', 'fixtures', f), 'utf8
 test('parseIndeedSearch reads the connector output, wrapped or raw', () => {
   const hits = parseIndeedSearch(fx('indeed-search.json'));
   assert.equal(hits.length, 2);
-  assert.deepEqual(hits[0], { source: 'indeed', title: 'Software Engineer II - Full Stack - Java, React', externalId: 'JOBSEARCH_100046', company: 'Telstra',
-    location: 'Bengaluru, Karnataka', postedAt: 'October 01, 2026', url: 'https://to.indeed.com/aad78glvtw7y' });
+  assert.deepEqual(hits[0], {
+    source: 'indeed',
+    title: 'Software Engineer II - Full Stack - Java, React',
+    externalId: 'JOBSEARCH_100046',
+    company: 'Telstra',
+    location: 'Bengaluru, Karnataka',
+    postedAt: 'October 01, 2026',
+    url: 'https://to.indeed.com/aad78glvtw7y',
+  });
   assert.equal(parseIndeedSearch(JSON.parse(fx('indeed-search.json')).result).length, 2);
   assert.deepEqual(parseIndeedSearch('no results'), []);
 });

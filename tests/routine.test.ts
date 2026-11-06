@@ -4,18 +4,41 @@ import { join } from 'node:path';
 import { test } from 'node:test';
 import { REPO } from '../src/config.ts';
 import { ingestFit } from '../src/fit.ts';
-import { atsStep, buildPlan, companiesDueStep, doctorIssues, fitStep, gateStep, hitsStep, ingestStep, jdStep, markCareers, note, paths, reportStep } from '../src/routine.ts';
+import {
+  atsStep,
+  buildPlan,
+  companiesDueStep,
+  doctorIssues,
+  fitStep,
+  gateStep,
+  hitsStep,
+  ingestStep,
+  jdStep,
+  markCareers,
+  note,
+  paths,
+  reportStep,
+} from '../src/routine.ts';
 import { fit, memDb, NOW, okLink, testConfig, twoCandidates } from './helpers.ts';
 
 test('buildPlan rotates careers pages, oldest first, only after markCareers', () => {
-  const cfg = testConfig((c) => { c.search.careers_pages = { A: 'https://a', B: 'https://b', C: 'https://c' }; c.search.careers_pages_per_night = 2; });
+  const cfg = testConfig((c) => {
+    c.search.careers_pages = { A: 'https://a', B: 'https://b', C: 'https://c' };
+    c.search.careers_pages_per_night = 2;
+  });
   const p = buildPlan(cfg, NOW);
   assert.equal(p.searches.length, cfg.search.queries.length * (cfg.search.cities.length + 1));
-  assert.deepEqual(p.careers.map((c) => c.company), ['A', 'B']);
+  assert.deepEqual(
+    p.careers.map((c) => c.company),
+    ['A', 'B'],
+  );
   assert.equal(p.my_years, 2);
   assert.ok(p.web.some((w) => w.url === 'https://www.naukri.com/software-engineer-jobs-in-bengaluru?experience=2'));
   assert.ok(p.web.some((w) => w.url.includes('instahyre.com/search-jobs/?skills=Node.js&locations=Gurgaon&years=2')));
-  assert.deepEqual(buildPlan(cfg, NOW).careers.map((c) => c.company), ['A', 'B']);
+  assert.deepEqual(
+    buildPlan(cfg, NOW).careers.map((c) => c.company),
+    ['A', 'B'],
+  );
   markCareers(cfg, ['A', 'B'], NOW);
   assert.deepEqual(buildPlan(cfg, NOW).careers.map((c) => c.company)[0], 'C');
 });
@@ -34,7 +57,10 @@ test('run steps: plan, gate, fit, report', async () => {
   assert.equal(f.unscored, 1);
   const r = reportStep(cfg, db, NOW);
   assert.ok(existsSync(r.file));
-  assert.match(r.report, /- scout: 2 new postings\n- gate: 2 candidates\n- fit: 1 matches, 0 weak; 1 candidate\(s\) not scored/);
+  assert.match(
+    r.report,
+    /- scout: 2 new postings\n- gate: 2 candidates\n- fit: 1 matches, 0 weak; 1 candidate\(s\) not scored/,
+  );
   assert.match(r.report, /career profile/);
 });
 
@@ -52,15 +78,32 @@ test('jdStep writes the posting, fit gaps and full JD for tailoring; an unknown 
 });
 
 test('atsStep writes one browser script per board, in config order', () => {
-  const cfg = testConfig((c) => { c.search.ats_boards = [
-    { company: 'Acme', ats: 'greenhouse', board: 'acme' },
-    { company: 'Beta', ats: 'workday', board: 'https://beta.wd1.myworkdayjobs.com/BetaJobs' },
-  ]; });
+  const cfg = testConfig((c) => {
+    c.search.ats_boards = [
+      { company: 'Acme', ats: 'greenhouse', board: 'acme' },
+      { company: 'Beta', ats: 'workday', board: 'https://beta.wd1.myworkdayjobs.com/BetaJobs' },
+    ];
+  });
   const boards = atsStep(cfg, memDb(), NOW);
-  assert.deepEqual(boards.map((b) => [b.company, b.page]), [['Acme', 'https://boards-api.greenhouse.io/v1/boards/acme/jobs'], ['Beta', 'https://beta.wd1.myworkdayjobs.com/BetaJobs']]);
+  assert.deepEqual(
+    boards.map((b) => [b.company, b.page]),
+    [
+      ['Acme', 'https://boards-api.greenhouse.io/v1/boards/acme/jobs'],
+      ['Beta', 'https://beta.wd1.myworkdayjobs.com/BetaJobs'],
+    ],
+  );
   assert.equal(boards[1]!.scriptFile, join(paths(cfg).run, 'ats-02.js'));
   assert.match(readFileSync(boards[1]!.scriptFile, 'utf8'), /"tenant":"beta","site":"BetaJobs"/);
-  assert.deepEqual(atsStep(testConfig((c) => { c.search.ats_boards = []; }), memDb(), NOW), []);
+  assert.deepEqual(
+    atsStep(
+      testConfig((c) => {
+        c.search.ats_boards = [];
+      }),
+      memDb(),
+      NOW,
+    ),
+    [],
+  );
 });
 
 test('hits, ingest and companies-due read the saved scout output of a night', async () => {
@@ -69,9 +112,20 @@ test('hits, ingest and companies-due read the saved scout output of a night', as
   const dir = join(paths(cfg).inbox, 'raw', 'night');
   mkdirSync(dir, { recursive: true });
   copyFileSync(join(REPO, 'tests', 'fixtures', 'indeed-search.json'), join(dir, 'search-01.json'));
-  writeFileSync(join(dir, 'web-naukri.json'), JSON.stringify([
-    { source: 'naukri', url: 'https://www.naukri.com/job/1', company: 'Goodco', title: 'Software Engineer', location: 'Pune', postedAt: 'Today', experience: '1-3 Yrs' },
-  ]));
+  writeFileSync(
+    join(dir, 'web-naukri.json'),
+    JSON.stringify([
+      {
+        source: 'naukri',
+        url: 'https://www.naukri.com/job/1',
+        company: 'Goodco',
+        title: 'Software Engineer',
+        location: 'Pune',
+        postedAt: 'Today',
+        experience: '1-3 Yrs',
+      },
+    ]),
+  );
   const hits = hitsStep(cfg, db, dir, true);
   assert.equal(hits.hits, 3); // 2 Indeed cards + 1 browser card
   assert.ok(hits.keep.some((h) => h.company === 'Goodco'));
@@ -84,7 +138,13 @@ test('hits, ingest and companies-due read the saved scout output of a night', as
   assert.equal(ingested.unparsed, 1);
   assert.ok(companiesDueStep(cfg, db).includes('Goodco')); // kept hits need company facts before details
 
-  const notes = readFileSync(join(paths(cfg).run, `notes-${new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone }).format(new Date())}.txt`), 'utf8');
+  const notes = readFileSync(
+    join(
+      paths(cfg).run,
+      `notes-${new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone }).format(new Date())}.txt`,
+    ),
+    'utf8',
+  );
   assert.match(notes, /scout: 1 Indeed searches, 1 web source files, 3 hits/);
   assert.match(notes, /ingest night: .* 1 unreadable/);
   assert.throws(() => hitsStep(cfg, db, join(dir, 'missing'), false), /folder not found/);

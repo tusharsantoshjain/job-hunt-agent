@@ -1,5 +1,11 @@
 {
   "name": "job-hunt-agent",
   "owner": { "name": "Tushar Jain" },
-  "plugins": [{ "name": "job-hunt-agent", "source": "./", "description": "Nightly job search with fit scoring and a morning report" }]
+  "plugins": [
+    {
+      "name": "job-hunt-agent",
+      "source": "./",
+      "description": "Nightly job search with fit scoring and a morning report"
+    }
+  ]
 }
