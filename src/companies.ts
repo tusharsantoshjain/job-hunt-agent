@@ -56,13 +56,14 @@ export function mncOf(cfg: Config, c: Pick<CompanyRow, 'name' | 'hq_country' | '
   const override = mncOverride(cfg, c.name);
   if (override !== null) return override;
   if (!c.hq_country) return null;
-  if (c.hq_country.toUpperCase() !== 'IN') return (c.employees ?? 0) >= cfg.filters.min_employees;
-  // shortcut: an Indian company counts only when listed and big; product vs services is left to the salary rule and the fit judge.
+  if (c.hq_country.toUpperCase() !== cfg.search.country.toUpperCase()) return (c.employees ?? 0) >= cfg.filters.min_employees;
+  // shortcut: a home-country company counts only when listed and big; product vs services is left to the salary rule and the fit judge.
   return c.listed === 1 && (c.employees ?? 0) >= 5 * cfg.filters.min_employees;
 }
 
 /**
  * What kind of company this is, from cached facts; null = not enough evidence (filtered as unknown).
+ * "indian_product" means a product company headquartered in search.country.
  * Companies pinned from my Sheet are my call: their Tier decides.
  */
 export function companyType(cfg: Config, c: Pick<CompanyRow, 'name' | 'hq_country' | 'employees' | 'listed' | 'business_model' | 'funding_stage' | 'pinned' | 'tier'>): CompanyType | null {
@@ -74,7 +75,7 @@ export function companyType(cfg: Config, c: Pick<CompanyRow, 'name' | 'hq_countr
   if (c.business_model !== 'product') return null;
   const people = c.employees ?? 0;
   const late = c.listed === 1 || c.funding_stage === 'listed' || c.funding_stage === 'd+';
-  if (c.hq_country === 'IN' && (late || people >= cfg.filters.min_employees)) return 'indian_product';
+  if (c.hq_country === cfg.search.country.toUpperCase() && (late || people >= cfg.filters.min_employees)) return 'indian_product';
   if (['b', 'c', 'd+', 'listed'].includes(c.funding_stage ?? '') && people >= 100) return 'funded_startup';
   if (['seed', 'a'].includes(c.funding_stage ?? '')) return 'early_startup';
   return null;

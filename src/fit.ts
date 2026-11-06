@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
 import { companyType } from './companies.ts';
-import { getCompany, jobsWithStatus, type JobRow } from './db.ts';
+import { getCompany, getJob, jobsWithStatus, type JobRow } from './db.ts';
 import { scrub } from './scrub.ts';
 
 const JD_MAX = 6000;
@@ -43,11 +43,10 @@ function fitResultProblem(r: FitResult): string | null {
 /** The reviewer's score is final: it saw the judge's reasoning and the JD. */
 export function ingestFit(cfg: Config, db: DatabaseSync, results: FitResult[], now = new Date()) {
   const rep = { match: 0, weak: 0, rejected: [] as string[] };
-  const get = db.prepare('SELECT status FROM jobs WHERE id = ?');
   const upd = db.prepare('UPDATE jobs SET status = ?, fit_score = ?, fit_json = ?, updated_at = ? WHERE id = ?');
   for (const r of results) {
     const bad = fitResultProblem(r);
-    const row = bad ? undefined : (get.get(r.jobId) as { status: string } | undefined);
+    const row = bad ? undefined : getJob(db, r.jobId);
     if (bad || row?.status !== 'candidate') { rep.rejected.push(`${r?.jobId}: ${bad ?? 'not a candidate'}`); continue; }
     const final = Math.round(r.reviewer.score);
     const clean = { ...r, why: scrub(cfg, r.why), gaps: r.gaps.map((g) => scrub(cfg, g)), reviewer: { ...r.reviewer, note: scrub(cfg, r.reviewer.note) } };
@@ -65,9 +64,17 @@ export function pendingMatches(cfg: Config, db: DatabaseSync): (JobRow & { fit: 
 }
 
 export function decide(db: DatabaseSync, jobId: number, verdict: 'approve' | 'reject', reason: string | null, now = new Date()) {
-  const row = db.prepare('SELECT status FROM jobs WHERE id = ?').get(jobId) as { status: string } | undefined;
-  if (!row) throw new Error(`no job ${jobId}`);
-  if (!['match', 'weak', 'approved', 'rejected'].includes(row.status)) throw new Error(`job ${jobId} is ${row.status}; only scored jobs can be decided`);
-  db.prepare('INSERT INTO decisions (job_id, verdict, reason, decided_at) VALUES (?, ?, ?, ?)').run(jobId, verdict, reason, now.toISOString());
-  db.prepare('UPDATE jobs SET status = ?, updated_at = ? WHERE id = ?').run(verdict === 'approve' ? 'approved' : 'rejected', now.toISOString(), jobId);
+  const job = getJob(db, jobId);
+  if (!job) throw new Error(`no job ${jobId}`);
+  if (!['match', 'weak', 'approved', 'rejected'].includes(job.status)) throw new Error(`job ${jobId} is ${job.status}; only scored jobs can be decided`);
+  // Both writes or neither: a decision must never exist without the status that goes with it.
+  db.exec('BEGIN');
+  try {
+    db.prepare('INSERT INTO decisions (job_id, verdict, reason, decided_at) VALUES (?, ?, ?, ?)').run(jobId, verdict, reason, now.toISOString());
+    db.prepare('UPDATE jobs SET status = ?, updated_at = ? WHERE id = ?').run(verdict === 'approve' ? 'approved' : 'rejected', now.toISOString(), jobId);
+    db.exec('COMMIT');
+  } catch (e) {
+    db.exec('ROLLBACK');
+    throw e;
+  }
 }
