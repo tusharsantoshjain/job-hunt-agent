@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { upsertCompanies } from '../src/companies.ts';
 import { cityOf, companyKey } from '../src/names.ts';
-import { ingestPostings, parsePosted, prefilter } from '../src/normalize.ts';
+import { httpLinkCheck, ingestPostings, parsePosted, prefilter } from '../src/normalize.ts';
 import { memDb, NOW, okLink, posting, testConfig } from './helpers.ts';
 
 test('parsePosted handles Indeed, short and ISO dates', () => {
@@ -99,4 +101,34 @@ test('browser sources are keyed by URL, so same-title postings at one company st
   const base = { source: 'naukri', location: 'Bengaluru', postedAt: '1 day ago', company: 'Cisco', title: 'Software Engineer', experience: '1-3 Yrs' };
   const { keep } = prefilter(cfg, db, [{ ...base, url: 'https://www.naukri.com/a-1' }, { ...base, url: 'https://www.naukri.com/a-2' }, { ...base, url: 'https://www.naukri.com/a-2?src=x' }], NOW);
   assert.equal(keep.length, 2);
+});
+
+test('httpLinkCheck over real HTTP: only 404 and 410 are dead; errors, blocks and timeouts are unknown', async (t) => {
+  const server = createServer((req, res) => {
+    const reply = (status: number, headers: Record<string, string> = {}) => { res.writeHead(status, headers); res.end('body'); };
+    if (req.headers['user-agent'] !== 'Mozilla/5.0 job-hunt-agent') return reply(400);
+    if (req.url === '/open') return reply(200);
+    if (req.url === '/missing') return reply(404);
+    if (req.url === '/gone') return reply(410);
+    if (req.url === '/bot-wall') return reply(403);
+    if (req.url === '/rate-limited') return reply(429);
+    if (req.url === '/broken') return reply(500);
+    if (req.url === '/moved') return reply(301, { location: '/gone' });
+    if (req.url === '/slow') return void setTimeout(() => reply(200), 1_000);
+    reply(418);
+  });
+  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  t.after(() => { server.closeAllConnections(); server.close(); });
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const check = (path: string) => httpLinkCheck(base + path, 300);
+  assert.equal(await check('/open'), 'ok');
+  assert.equal(await check('/missing'), 'dead');
+  assert.equal(await check('/gone'), 'dead');
+  assert.equal(await check('/moved'), 'dead'); // redirects are followed to the final page
+  assert.equal(await check('/bot-wall'), 'unknown');
+  assert.equal(await check('/rate-limited'), 'unknown');
+  assert.equal(await check('/broken'), 'unknown');
+  assert.equal(await check('/slow'), 'unknown'); // timed out
+  assert.equal(await httpLinkCheck('http://127.0.0.1:1/nothing-listens-here', 300), 'unknown');
+  assert.equal(await httpLinkCheck('not a url', 300), 'unknown');
 });
