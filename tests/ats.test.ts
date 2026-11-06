@@ -172,7 +172,7 @@ test('workdayParts, boards in the plan, and config validation', () => {
   });
   const plan = atsPlan(cfg, memDb(), NOW);
   assert.equal(plan[0]!.page, 'https://boards-api.greenhouse.io/v1/boards/acme/jobs');
-  assert.match(plan[0]!.script, /^\(async \(\) => \{/);
+  assert.match(plan[0]!.script, /^\(async function readBoard\(/);
   const bad = JSON.parse(JSON.stringify(testConfig()));
   bad.search.ats_boards = [
     { company: 'X', ats: 'workday', board: 'https://example.com/jobs' },
