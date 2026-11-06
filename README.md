@@ -2,9 +2,36 @@
 
 A Claude Code plugin with a small TypeScript core that runs a job search every night: it finds postings, filters them with plain rules, scores fit with two LLM reviewers, and leaves a short morning report. I approve or reject each match; approved ones land in my Google Sheet. It never applies, signs in or contacts anyone.
 
-## How it fits together
+## Architecture
 
-Components share one SQLite file (`data/jobs.db`). Plain code does everything that can be tested; Claude does only what needs a connector or judgement.
+Two halves with a hard line between them. **Claude** does only what needs a connector, a browser or judgement: it fetches postings, saves them verbatim, and scores fit. **Plain TypeScript** (`bin/jha`) does everything that can be tested: parsing, deduping, every filter rule, storage, the report and the Sheet plan. The two meet through files on disk and one SQLite database.
+
+```mermaid
+flowchart TB
+  subgraph Night["Night: Cowork scheduled task (skills/nightly)"]
+    direction TB
+    Fetch["Claude fetches postings<br/>Indeed connector, built-in browser, board scripts"]
+    Raw[("data/inbox/raw/&lt;day&gt;/")]
+    Core["bin/jha (TypeScript)<br/>parse, prefilter, ingest, link check, gate"]
+    DB[("data/jobs.db")]
+    Judge["fit-judge + fit-reviewer<br/>subagents"]
+    Report["data/reports/&lt;day&gt;.md"]
+    Fetch -- "saved verbatim" --> Raw --> Core --> DB
+    DB -- "candidates" --> Judge -- "scores" --> DB
+    DB --> Report
+  end
+  subgraph Morning["Morning: skills/review, with me"]
+    direction TB
+    Review["approve or reject each match"]
+    Sheet["Google Sheet: MNC Pipeline"]
+    Tailor["resume-tailor (optional)"]
+    Review -- "approved jobs" --> Sheet
+    Review -. "jha jd" .-> Tailor
+  end
+  Report --> Review
+```
+
+### Components
 
 | Part | Kind | Where |
 | --- | --- | --- |
@@ -22,6 +49,53 @@ Components share one SQLite file (`data/jobs.db`). Plain code does everything th
 | Career profile from resume and vault | Claude | `skills/profile` -> `config/profile.md` |
 
 The TypeScript core cannot call claude.ai connectors. Claude fetches, saves the connector output verbatim under `data/inbox/raw/<day>/`, and `bin/jha` parses, filters and stores it. The core validates everything it reads.
+
+### Code layout
+
+Four layers; imports only point down, and there are no import cycles.
+
+| Layer | Modules | Job |
+| --- | --- | --- |
+| Entry | `cli.ts` | Reads arguments, calls one step, prints the result. No logic. |
+| Steps | `routine.ts` | One function per `bin/jha` command (plan, hits, ingest, ats, companies-due, gate, fit, report, jd, doctor): reads and writes files, writes the day's notes. |
+| Domain | `normalize.ts`, `gate.ts`, `companies.ts`, `fit.ts`, `sheet.ts`, `report.ts`, `ats.ts` | Parsing and ingest (plus the dead-link check), filter rules, company facts and types, fit results and decisions, the Sheet write plan, the morning report, the board scripts. Pure logic over the database; no network except the link check. |
+| Foundation | `db.ts`, `config.ts`, `names.ts`, `boards.ts`, `scrub.ts` | SQLite schema and row types, config loading and validation, company and place names, job board types, redaction of employer-internal terms. |
+
+`ats.ts` holds `readBoard`, a function that runs in the browser rather than in Node: `bin/jha ats` sends its source text to the browser with that board's settings.
+
+### Job lifecycle
+
+Every posting is one row in `jobs`, and its `status` says where it is. Duplicates (same company, title and city, or the same JD text) are never stored.
+
+```mermaid
+stateDiagram-v2
+  [*] --> new: ingest
+  [*] --> stale: ingest, posted more than max_age_days ago
+  new --> dead: link returns 404 or 410
+  new --> filtered: gate rule fails
+  new --> candidate: gate passes
+  candidate --> match: fit at or above min_score
+  candidate --> weak: fit below min_score
+  match --> approved: review
+  match --> rejected: review
+  weak --> approved: review
+  weak --> rejected: review
+  approved --> synced: written to the Sheet
+```
+
+A job whose company has no cached facts yet stays `new` and is gated on a later night. A candidate the judge did not score stays a candidate and is retried.
+
+### Data on disk
+
+| Path | What it holds | In git |
+| --- | --- | --- |
+| `config/config.json`, `config/profile.md`, resume | My settings, career profile and resume | No |
+| `config/config.example.json` | A working example to copy | Yes |
+| `data/jobs.db` | Tables `jobs`, `companies` (cached facts, refreshed monthly), `decisions` (my approve/reject with reason), `outcomes` (reserved) | No |
+| `data/inbox/raw/<day>/` | Connector and browser output, saved verbatim | No |
+| `data/run/` | The night's plan, notes, board scripts, candidate batches and fit results | No |
+| `data/reports/<day>.md` | The morning report | No |
+| `data/applications/<id>-<company>/` | `job.md` and the tailored resume for an approved job | No |
 
 ### Nightly run: a Cowork scheduled task (22:40 IST)
 v1 used launchd + headless `claude -p`. That failed twice: the first run could not write its files but still reported success, and the 02:17 run had no Indeed connector. Now a Cowork scheduled task, tied to the computer and the connected folder that hold this repo, follows `skills/nightly/SKILL.md`. It has the connectors natively and runs `bin/jha` in the Cowork shell on the Mac. That computer must be awake with the Claude app open at run time. Dates (report names, the day's notes) use `timezone` from the config, because the Cowork shell runs in UTC.
