@@ -31,7 +31,7 @@ interface ScriptParams extends AtsBoard {
 }
 
 /** The page the browser opens before running the script, so the script's API calls are same-origin. */
-export function boardPage(b: AtsBoard): string {
+function boardPage(b: AtsBoard): string {
   if (b.ats === 'greenhouse') return `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(b.board)}/jobs`;
   if (b.ats === 'lever') return `https://api.lever.co/v0/postings/${encodeURIComponent(b.board)}?mode=json&limit=1`;
   return b.board;

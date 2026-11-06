@@ -51,7 +51,7 @@ const quotedTab = (cfg: Config) => `'${cfg.sheet.tab.replace(/'/g, "''")}'`;
 export const plain = (s: string) => (/^[=+\-@]/.test(s) ? `'${s}` : s);
 export const roleCell = (j: Pick<JobRow, 'url' | 'title'>) => hyperlink(j.url, j.title);
 /** Every Role cell must link somewhere I can apply; a job without a usable URL never reaches the Sheet. */
-export const hasLink = (url: string | null | undefined) => /^https?:\/\/\S+$/.test(url ?? '');
+const hasLink = (url: string | null | undefined) => /^https?:\/\/\S+$/.test(url ?? '');
 /** Label of the company-wide search link put in Role cells that have no specific posting yet. */
 export const FIND_ROLES = 'Find open roles (LinkedIn)';
 /** LinkedIn guest search for one company's entry and associate roles in my country, last 30 days. */
@@ -63,7 +63,7 @@ const openSlot = (r: string[]) => {
   return !role || role === FIND_ROLES;
 };
 
-export function notesFor(cfg: Config, j: JobRow): string {
+function notesFor(cfg: Config, j: JobRow): string {
   const fit = j.fit_json ? (JSON.parse(j.fit_json) as FitResult) : null;
   const flags = JSON.parse(j.flags) as string[];
   const parts = [

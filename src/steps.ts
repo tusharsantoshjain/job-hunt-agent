@@ -44,7 +44,7 @@ export const paths = (cfg: Config) => ({
 });
 
 /** The run's calendar day (YYYY-MM-DD) in the configured timezone. */
-export const runDay = (cfg: Pick<Config, 'timezone'>, now: Date) =>
+const runDay = (cfg: Pick<Config, 'timezone'>, now: Date) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone }).format(now);
 const notesFile = (cfg: Config, now: Date) => join(paths(cfg).run, `notes-${runDay(cfg, now)}.txt`);
 const readJsonOr = <T>(file: string, fallback: T): T =>
@@ -57,7 +57,7 @@ export function readJsonFile<T>(file: string | undefined): T {
 }
 
 /** Files in a folder whose names match, sorted, as full paths. */
-export function filesIn(dir: string | undefined, pattern: RegExp): string[] {
+function filesIn(dir: string | undefined, pattern: RegExp): string[] {
   if (!dir || !existsSync(dir)) throw new Error(`folder not found: ${dir ?? '(none)'}`);
   return readdirSync(dir)
     .filter((f) => pattern.test(f))
@@ -271,7 +271,7 @@ export function fitStep(cfg: Config, db: DatabaseSync, now = new Date()) {
 }
 
 /** Newest note in the configured vault folders vs the profile: mtimes only, the vault is not read. */
-export function profileStale(cfg: Config): boolean {
+function profileStale(cfg: Config): boolean {
   if (!existsSync(cfg.profile_path)) return true;
   const prof = statSync(cfg.profile_path).mtimeMs;
   const newer = (dir: string): boolean => {

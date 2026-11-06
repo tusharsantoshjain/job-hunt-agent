@@ -41,7 +41,7 @@ const validRating = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 5 ?
 const toFlag = (v: boolean | null | undefined) => (v === true ? 1 : v === false ? 0 : null);
 
 /** filters.mnc_overrides entry for this company, or null when there is none. */
-export function mncOverride(cfg: Config, name: string): boolean | null {
+function mncOverride(cfg: Config, name: string): boolean | null {
   const override = lookupByCompany(cfg, cfg.filters.mnc_overrides, name);
   return typeof override === 'boolean' ? override : null;
 }

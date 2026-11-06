@@ -75,7 +75,7 @@ function inOptionalSection(jd: string, at: number): boolean {
 }
 
 /** Required years in a JD or a card, e.g. "6+ years", "2-4 yrs", "3 to 5 years", "1-3 Yrs". Optional and non-experience mentions are left out. */
-export function yearsAsked(jd: string): { lo: number; hi: number | null }[] {
+function yearsAsked(jd: string): { lo: number; hi: number | null }[] {
   const out: { lo: number; hi: number | null }[] = [];
   const re = /(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*(\d{1,2}))?\s*\+?\s*(?:years?|yrs?)/gi;
   for (const m of jd.matchAll(re)) {
@@ -192,7 +192,7 @@ export interface Verdict {
   flags: string[];
 }
 
-export function evaluate(cfg: Config, job: JobRow, co: CompanyRow, now = new Date()): Verdict {
+function evaluate(cfg: Config, job: JobRow, co: CompanyRow, now = new Date()): Verdict {
   const flags: string[] = [];
   const fail = (reason: string): Verdict => ({ pass: false, reason, flags });
   if (isExcluded(cfg, job.company)) return fail('excluded company');

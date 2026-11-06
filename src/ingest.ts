@@ -25,12 +25,12 @@ export interface RawPosting extends Hit {
 
 // Indeed short links change on every call, so Indeed jobs are keyed by company/title/city. Other sources have stable URLs:
 // keying them by URL keeps five different "Software Engineer" postings at one company apart.
-export const jobKey = (cfg: Config, p: Hit) =>
+const jobKey = (cfg: Config, p: Hit) =>
   p.source === 'indeed'
     ? `${companyKey(cfg, p.company)}|${normalizeText(p.title)}|${cityOf(cfg, p.location) ?? normalizeText(p.location)}`
     : `${p.source}|${p.url.split('?')[0]}`;
 // Same JD reposted under another company label or URL is the same job.
-export const jdHash = (jd: string) =>
+const jdHash = (jd: string) =>
   jd.trim().length < 200 ? null : createHash('sha1').update(normalizeText(jd).slice(0, 1500)).digest('hex');
 
 const MONTHS: Record<string, number> = {
