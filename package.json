@@ -11,10 +11,13 @@
   "scripts": {
     "test": "node --no-warnings=ExperimentalWarning --test 'tests/**/*.test.ts'",
     "typecheck": "tsc --noEmit",
-    "jha": "node --no-warnings=ExperimentalWarning src/cli.ts"
+    "jha": "node --no-warnings=ExperimentalWarning src/cli.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
   },
   "devDependencies": {
     "@types/node": "^22.20.5",
+    "prettier": "3.8.1",
     "typescript": "^5.9.3"
   }
 }
