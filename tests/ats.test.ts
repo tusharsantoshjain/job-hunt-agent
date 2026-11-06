@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import { atsPlan, boardScript } from '../src/ats.ts';
 import { workdayParts, type AtsBoard } from '../src/boards.ts';
 import { parseConfig } from '../src/config.ts';
-import { ingestPostings, type RawPosting } from '../src/normalize.ts';
+import { ingestPostings, type RawPosting } from '../src/ingest.ts';
 import { memDb, NOW, testConfig } from './helpers.ts';
 
 // The scripts run in a browser; Node gets a minimal DOMParser (strip tags, then decode entities, like textContent).

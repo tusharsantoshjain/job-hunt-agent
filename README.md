@@ -35,9 +35,9 @@ flowchart TB
 
 | Part | Kind | Where |
 | --- | --- | --- |
-| Scouts (Indeed connector; Naukri, LinkedIn Jobs, Wellfound, Instahyre and careers pages in the built-in browser) | Claude; raw output saved and parsed by code | `skills/nightly`, `src/normalize.ts` |
+| Scouts (Indeed connector; Naukri, LinkedIn Jobs, Wellfound, Instahyre and careers pages in the built-in browser) | Claude; raw output saved and parsed by code | `skills/nightly`, `src/indeed.ts` |
 | Company job boards (Greenhouse, Lever, Workday public APIs) | code writes a script per board; Claude runs it in the built-in browser | `src/ats.ts`, `src/boards.ts` |
-| Prefilter, normalizer (dedupe by company/title/city and by JD text, 30-day cutoff, 404/410 link check) | code | `src/normalize.ts` |
+| Prefilter, normalizer (dedupe by company/title/city and by JD text, 30-day cutoff, 404/410 link check) | code | `src/ingest.ts` |
 | Company cache (MNC flag, ratings, salary, refreshed monthly) | code | `src/companies.ts` |
 | Filter gate (MNC, level, years, location, remote work authorization, salary, ratings) | code | `src/gate.ts` |
 | Fit judge + second reviewer | subagents | `agents/fit-judge.md`, `agents/fit-reviewer.md`, `skills/nightly` step 7 |
@@ -58,7 +58,7 @@ Four layers; imports only point down, and there are no import cycles.
 | --- | --- | --- |
 | Entry | `cli.ts` | Reads arguments, calls one step, prints the result. No logic. |
 | Steps | `steps.ts` | One function per `bin/jha` command (plan, hits, ingest, ats, companies-due, gate, fit, report, jd, doctor): reads and writes files, writes the day's notes. |
-| Domain | `normalize.ts`, `gate.ts`, `companies.ts`, `fit.ts`, `sheet.ts`, `report.ts`, `ats.ts` | Parsing and ingest (plus the dead-link check), filter rules, company facts and types, fit results and decisions, the Sheet write plan, the morning report, the board scripts. Pure logic over the database; no network except the link check. |
+| Domain | `indeed.ts`, `ingest.ts`, `gate.ts`, `companies.ts`, `fit.ts`, `sheet.ts`, `report.ts`, `ats.ts` | Indeed result parsing, ingest (plus the dead-link check), filter rules, company facts and types, fit results and decisions, the Sheet write plan, the morning report, the board scripts. Pure logic over the database; no network except the link check. |
 | Foundation | `db.ts`, `config.ts`, `names.ts`, `boards.ts`, `scrub.ts` | SQLite schema and row types, config loading and validation, company and place names, job board types, redaction of employer-internal terms. |
 
 `ats.ts` holds `readBoard`, a function that runs in the browser rather than in Node: `bin/jha ats` sends its source text to the browser with that board's settings.

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { REPO } from '../src/config.ts';
-import { parseIndeedDetails, parseIndeedSearch } from '../src/normalize.ts';
+import { parseIndeedDetails, parseIndeedSearch } from '../src/indeed.ts';
 
 const fx = (f: string) => readFileSync(join(REPO, 'tests', 'fixtures', f), 'utf8');
 

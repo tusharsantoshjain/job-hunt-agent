@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { seedFromSheet, upsertCompanies } from '../src/companies.ts';
 import { locationProblem, runGate, salaryMaxLpa, titleProblem, yearsProblem } from '../src/gate.ts';
-import { ingestPostings } from '../src/normalize.ts';
+import { ingestPostings } from '../src/ingest.ts';
 import { memDb, NOW, posting, testConfig } from './helpers.ts';
 
 async function setup(over?: (c: Record<string, any>) => void) {

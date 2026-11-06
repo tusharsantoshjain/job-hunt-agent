@@ -20,13 +20,12 @@ import {
   httpLinkCheck,
   ingestPostings,
   markDeadLinks,
-  parseIndeedDetails,
-  parseIndeedSearch,
   prefilter,
   type Hit,
   type LinkStatus,
   type RawPosting,
-} from './normalize.ts';
+} from './ingest.ts';
+import { parseIndeedDetails, parseIndeedSearch } from './indeed.ts';
 import { normalizeText } from './names.ts';
 import { renderReport } from './report.ts';
 import { scrub } from './scrub.ts';

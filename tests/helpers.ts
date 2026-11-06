@@ -6,7 +6,7 @@ import { openDb } from '../src/db.ts';
 import { upsertCompanies } from '../src/companies.ts';
 import type { FitResult } from '../src/fit.ts';
 import { runGate } from '../src/gate.ts';
-import { ingestPostings, type RawPosting } from '../src/normalize.ts';
+import { ingestPostings, type RawPosting } from '../src/ingest.ts';
 
 export function testConfig(over: (c: Record<string, any>) => void = () => {}): Config {
   const raw = JSON.parse(readFileSync(join(REPO, 'config', 'config.example.json'), 'utf8'));
