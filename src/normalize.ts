@@ -68,10 +68,13 @@ export function prefilter(cfg: Config, db: DatabaseSync, hits: Hit[], now = new 
 
 export type LinkCheck = (url: string) => Promise<'ok' | 'dead' | 'unknown'>;
 
-/** Only 404/410 count as dead: job boards often answer bots with 403 or 429. */
-export const httpLinkCheck: LinkCheck = async (url) => {
+/**
+ * Only 404/410 count as dead: job boards often answer bots with 403 or 429. A network error or timeout is "unknown",
+ * so a job is never dropped because the check could not reach the site (the Cowork shell has no internet access).
+ */
+export const httpLinkCheck = async (url: string, timeoutMs = 10_000): ReturnType<LinkCheck> => {
   try {
-    const r = await fetch(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(10_000), headers: { 'user-agent': 'Mozilla/5.0 job-hunt-agent' } });
+    const r = await fetch(url, { method: 'GET', redirect: 'follow', signal: AbortSignal.timeout(timeoutMs), headers: { 'user-agent': 'Mozilla/5.0 job-hunt-agent' } });
     await r.body?.cancel();
     return r.status === 404 || r.status === 410 ? 'dead' : r.ok ? 'ok' : 'unknown';
   } catch { return 'unknown'; }

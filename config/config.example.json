@@ -12,7 +12,12 @@
     "city_aliases": { "Bangalore": "Bengaluru", "Gurgaon": "Gurugram" },
     "include_remote": true,
     "careers_pages_per_night": 3,
-    "careers_pages": { "Genesys": "https://www.genesys.com/careers" }
+    "careers_pages": { "Genesys": "https://www.genesys.com/careers" },
+    "ats_boards": [
+      {"company": "Rubrik", "ats": "greenhouse", "board": "rubrik"},
+      {"company": "Mindtickle", "ats": "lever", "board": "mindtickle"},
+      {"company": "NVIDIA", "ats": "workday", "board": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite"}
+    ]
   },
   "filters": {
     "max_age_days": 30,

@@ -23,5 +23,8 @@ export function cityOf(cfg: Pick<Config, 'search'>, location: string): string | 
   return cfg.search.cities.find((c) => loc.includes(c.toLowerCase())) ?? null;
 }
 
+/** Home country's English name from search.country, e.g. "IN" -> "India". */
+export const homeCountry = (cfg: Pick<Config, 'search'>) => new Intl.DisplayNames(['en'], { type: 'region' }).of(cfg.search.country) ?? cfg.search.country;
+
 /** Lowercase words only, for comparing titles and JD text. */
 export const normalizeText = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();

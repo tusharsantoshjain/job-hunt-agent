@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { boardProblem, type AtsBoard } from './boards.ts';
 
 export const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 
@@ -17,6 +18,7 @@ export interface Config {
     include_remote: boolean;
     careers_pages_per_night: number;
     careers_pages: Record<string, string>;
+    ats_boards?: AtsBoard[]; // company job boards read through their APIs (src/ats.ts)
   };
   filters: {
     max_age_days: number;
@@ -27,7 +29,7 @@ export interface Config {
     min_years: number;
     experience_since: string; // "YYYY-MM" I started working; years asked above my experience are filtered
     min_employees: number;
-    company_types: string[]; // which of companies.COMPANY_TYPES I apply to
+    company_types: string[]; // which of companies.COMPANY_TYPES I apply to, or ["any"]
     exclude_companies: string[];
     company_aliases: Record<string, string>;
     mnc_overrides: Record<string, boolean>;
@@ -60,8 +62,13 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
   const strings = (v: unknown) => Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === 'string' && s.trim() !== '');
   if (!strings(c.search?.queries)) errs.push('search.queries must be a non-empty list of strings');
   if (!strings(c.search?.cities)) errs.push('search.cities must be a non-empty list of strings');
+  if (!/^[A-Za-z]{2}$/.test(c.search?.country ?? '')) errs.push('search.country must be a two-letter country code, e.g. "IN"');
   for (const [i, w] of (c.web ?? []).entries()) {
     if (!w?.source || !/^https:\/\/.*\{q\}/.test(w.url ?? '') || !strings(w.terms)) errs.push(`web[${i}] needs source, an https url with {q}, and terms`);
+  }
+  for (const [i, b] of (c.search?.ats_boards ?? []).entries()) {
+    const problem = boardProblem(b);
+    if (problem) errs.push(`search.ats_boards[${i}] ${problem}`);
   }
   for (const [k, lo, hi] of NUMS) {
     const v = c.filters?.[k];
@@ -71,7 +78,7 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
   const fit = c.fit ?? ({} as Config['fit']);
   if (typeof fit.min_score !== 'number' || fit.min_score < 0 || fit.min_score > 100) errs.push('fit.min_score must be a number in 0..100');
   if (!Number.isInteger(fit.max_matches_per_night) || fit.max_matches_per_night < 1) errs.push('fit.max_matches_per_night must be a whole number, 1 or more');
-  if (!strings(c.filters?.company_types)) errs.push('filters.company_types must list some of mnc, indian_product, funded_startup, early_startup, it_services');
+  if (!strings(c.filters?.company_types)) errs.push('filters.company_types must list some of mnc, indian_product, funded_startup, early_startup, it_services, or be ["any"]');
   if (!c.sheet?.spreadsheet_id || !c.sheet?.tab) errs.push('sheet.spreadsheet_id and sheet.tab are required');
   const timezone = c.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   try { new Intl.DateTimeFormat('en-CA', { timeZone: timezone }); } catch { errs.push(`timezone "${timezone}" is not a valid IANA zone`); }

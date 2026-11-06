@@ -2,11 +2,11 @@ import type { DatabaseSync } from 'node:sqlite';
 import { myYears, type Config } from './config.ts';
 import { companyType, manualPayLpa } from './companies.ts';
 import { getCompany, jobsWithStatus, type CompanyRow, type JobRow } from './db.ts';
-import { cityOf, companyKey } from './names.ts';
+import { cityOf, companyKey, homeCountry } from './names.ts';
 
-const TOO_SENIOR = /\b(lead|senior|sr|staff|principal|architect|manager|director|avp|vp|vice president|head|iii|iv)\b|\b(sde|engineer|developer)\s*-?\s*3\b/i;
-const TOO_JUNIOR = /\b(intern|internship|trainee|apprentice|fresher)\b/i;
-const ENGINEERING = /\b(engineer|engineering|developer|sde|programmer|swe)\b/i;
+export const TOO_SENIOR = /\b(lead|senior|sr|staff|principal|architect|manager|director|avp|vp|vice president|head|iii|iv)\b|\b(sde|engineer|developer)\s*-?\s*3\b/i;
+export const TOO_JUNIOR = /\b(intern|internship|trainee|apprentice|fresher)\b/i;
+export const ENGINEERING = /\b(engineer|engineering|developer|sde|programmer|swe)\b/i;
 
 export function titleProblem(title: string): string | null {
   if (TOO_SENIOR.test(title)) return 'title is senior/lead level';
@@ -17,12 +17,20 @@ export function titleProblem(title: string): string | null {
 
 const US_ONLY = /authori[sz]ed to work in the (u\.?s\.?a?|united states)|\bu\.?s\.? (citizens?|citizenship|work authori[sz]ation)\b|green card|security clearance|must (reside|be located|live) in the (u\.?s\.?a?|united states)|\bw-?2\b|\bus persons?\b|remote\s*[-–(,:]\s*(us|usa|united states|canada|uk|europe|emea|latam)\b/i;
 
+/** "Remote", "India, Remote" or "Remote, Pune" is open to me; "US, Remote" or "Switzerland, Remote" is remote within another country. */
+export function remoteAbroad(cfg: Pick<Config, 'search'>, location: string): boolean {
+  const rest = location.replace(/\bremote\b/gi, ' ').replace(/[^a-z]+/gi, ' ').trim().toLowerCase();
+  const home = [homeCountry(cfg), ...cfg.search.cities, ...Object.keys(cfg.search.city_aliases)].map((p) => p.toLowerCase());
+  return rest !== '' && !home.some((p) => rest.includes(p));
+}
+
 export function locationProblem(cfg: Config, location: string, jd: string): string | null {
   const city = cityOf(cfg, location);
   if (city === null) return `location "${location}" is not in my cities`;
   if (city !== 'remote') return null;
   if (!cfg.search.include_remote) return 'remote roles are off';
   if (US_ONLY.test(`${location}\n${jd}`)) return 'remote role needs US (or other non-India) work authorization';
+  if (remoteAbroad(cfg, location)) return 'remote role is based in another country';
   return null;
 }
 
@@ -92,8 +100,9 @@ export const isExcluded = (cfg: Config, name: string) => {
   return cfg.filters.exclude_companies.some((c) => companyKey(cfg, c) === key);
 };
 
-/** The company's type must be one I apply to (filters.company_types). */
+/** The company's type must be one I apply to (filters.company_types); "any" skips the rule. */
 function typeProblem(cfg: Config, co: CompanyRow): string | null {
+  if (cfg.filters.company_types.includes('any')) return null;
   const type = companyType(cfg, co);
   if (type === null) return 'company type unknown';
   return cfg.filters.company_types.includes(type) ? null : `company type ${type} not wanted`;
@@ -137,8 +146,8 @@ export function evaluate(cfg: Config, job: JobRow, co: CompanyRow, now = new Dat
   if (isExcluded(cfg, job.company)) return fail('excluded company');
   const problem = typeProblem(cfg, co) ?? titleProblem(job.title) ?? locationProblem(cfg, job.location, job.jd_text);
   if (problem) return fail(problem);
-  const type = companyType(cfg, co)!;
-  if (type !== 'mnc') flags.push(type.replace('_', ' '));
+  const type = companyType(cfg, co);
+  if (type && type !== 'mnc') flags.push(type.replace('_', ' '));
   const years = yearsProblem(cfg, job.jd_text, now);
   if (years === FRESHER_ROLE) flags.push('fresher-level JD');
   else if (years) return fail(years);

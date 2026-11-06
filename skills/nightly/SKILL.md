@@ -27,15 +27,22 @@ These sites block the cloud fetcher but open in the built-in browser without sig
 If a page shows a sign-in wall or a CAPTCHA, skip that source for tonight and note it. Do not retry or work around it.
 Write one JSON array per source to `$D/web-<source>.json` with objects `{ "source": "<source>", "url": "...", "company": "...", "title": "...", "location": "...", "postedAt": "<the date or age as shown, e.g. 3 days ago, or null>", "experience": "<card experience text like '1-3 Yrs', or null>" }`. Drop cards with no URL. Then run `bin/jha hits $D`.
 
+## 2c. Company job boards (browser)
+Run `bin/jha ats`. It prints one entry per board: `company`, `page`, `scriptFile`. For each board:
+1. `navigate` the browser tab to `page` (the script's API calls must come from that page).
+2. `cat <scriptFile>` and run its text **unchanged** with `javascript_tool`. It takes up to about 15 seconds and returns a JSON string holding an array of postings.
+3. Save that array (the JSON inside the returned string, not the quoted string) verbatim to `$D/ats-NN.json` with a quoted heredoc, NN matching the script, then `bin/jha ingest $D/ats-NN.json`. An empty array is fine.
+If a script throws (a 404 means the board token is wrong, or the company moved to another system) or times out, note the board and continue. Do not edit the script or fetch the API another way.
+
 ## 3. Company facts (before details: a company that fails saves every JD fetch for it)
-`bin/jha companies-due` prints names. For each, call Indeed `get_company_data` with `jobTitle: "Software Engineer"`, location `{ "country": "IN", "usState": null, "usStateCode": null, "usCity": null }`, all three knowledge categories on. Build one object per company and write the array to `data/inbox/companies-<day>.json`, then `bin/jha companies-ingest` on it:
+`bin/jha companies-due` prints names. For each, call Indeed `get_company_data` with `jobTitle: "Software Engineer"`, location `{ "country": "<search.country from config/config.json>", "usState": null, "usStateCode": null, "usCity": null }`, all three knowledge categories on. Build one object per company and write the array to `data/inbox/companies-<day>.json`, then `bin/jha companies-ingest` on it:
 `{ "name": "<as printed>", "hqCountry": "<ISO-2 of the global HQ>", "employees": "<employees label>", "listed": true|false|null, "tier": "Product MNC"|"GCC / bank"|"Enterprise MNC"|null, "ratingOverall": n|null, "ratingWlb": n|null, "salaryAvgLpa": <averageSalary / 100000, 1 decimal>|null, "pageUrl": "<companyPageUrl>", "businessModel": "product"|"services"|null, "fundingStage": "seed"|"a"|"b"|"c"|"d+"|"listed"|"bootstrapped"|null }`
 - hqCountry from the address or description; if unclear, one web search "<company> headquarters"; still unclear is null.
 - listed only when the description or one search says so, else null.
 - businessModel: "product" when the company sells its own software or product (SaaS, fintech app, marketplace); "services" for IT services, consulting, outsourcing, staffing or custom software development. Unsure is null.
 - fundingStage, only for companies with an India HQ or under 1,000 employees: one web search "<company> funding round" and take the latest round from a news or funding-database result ("d+" covers Series D and later, "listed" a stock-exchange listing). Wellfound's "Early/Growth/Scale Stage" label alone is not enough. Nothing clear is null.
 - tier: banks, insurers, retailers and other non-tech firms with an India tech centre are "GCC / bank"; software product companies "Product MNC"; IT services and industrial firms "Enterprise MNC"; unsure is null.
-- Use Indeed's India ratings and salary only. Never estimate a number.
+- Use Indeed's ratings and salary for that country only. Never estimate a number.
 - Indeed matches names loosely. If the returned description is clearly another company (other country, other industry), or there is no page, write only `name` (it is then filtered as unknown). Small local firms with no Indeed page are the same.
 
 ## 4. Details
