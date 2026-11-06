@@ -86,10 +86,6 @@ export function openDb(path: string): DatabaseSync {
   const db = new DatabaseSync(path);
   db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
-  // Columns added after v1: older databases get them here.
-  const have = new Set((db.prepare('PRAGMA table_info(companies)').all() as { name: string }[]).map((c) => c.name));
-  for (const col of ['business_model', 'funding_stage'])
-    if (!have.has(col)) db.exec(`ALTER TABLE companies ADD COLUMN ${col} TEXT`);
   return db;
 }
 
