@@ -16,8 +16,20 @@ export function titleProblem(title: string): string | null {
   return null;
 }
 
-const US_ONLY =
-  /authori[sz]ed to work in the (u\.?s\.?a?|united states)|\bu\.?s\.? (citizens?|citizenship|work authori[sz]ation)\b|green card|security clearance|must (reside|be located|live) in the (u\.?s\.?a?|united states)|\bw-?2\b|\bus persons?\b|remote\s*[-–(,:]\s*(us|usa|united states|canada|uk|europe|emea|latam)\b/i;
+// A remote role that needs work authorization abroad.
+const US_ONLY = new RegExp(
+  [
+    /authori[sz]ed to work in the (u\.?s\.?a?|united states)/,
+    /\bu\.?s\.? (citizens?|citizenship|work authori[sz]ation)\b/,
+    /green card|security clearance/,
+    /must (reside|be located|live) in the (u\.?s\.?a?|united states)/,
+    /\bw-?2\b|\bus persons?\b/,
+    /remote\s*[-–(,:]\s*(us|usa|united states|canada|uk|europe|emea|latam)\b/,
+  ]
+    .map((part) => part.source)
+    .join('|'),
+  'i',
+);
 
 /** "Remote", "India, Remote" or "Remote, Pune" is open to me; "US, Remote" or "Switzerland, Remote" is remote within another country. */
 export function remoteAbroad(cfg: Pick<Config, 'search'>, location: string): boolean {

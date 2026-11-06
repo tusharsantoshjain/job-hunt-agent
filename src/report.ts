@@ -14,19 +14,21 @@ export function renderReport(cfg: Config, db: DatabaseSync, day: string, run: Ru
   const out = [`# Job matches ${day}`, ''];
   if (!matches.length) out.push('No new matches. Fewer, better.', '');
   else {
-    out.push(
-      `${matches.length} to review${waiting > matches.length ? ` (${waiting - matches.length} more queued)` : ''}. Run \`/job-hunt-agent:review\` to approve or reject.`,
-      '',
-    );
+    const queued = waiting > matches.length ? ` (${waiting - matches.length} more queued)` : '';
+    out.push(`${matches.length} to review${queued}. Run \`/job-hunt-agent:review\` to approve or reject.`, '');
     for (const m of matches) {
+      const { dimensions: d, reviewer, gaps } = m.fit;
       const flags = JSON.parse(m.flags) as string[];
+      const facts = [`id ${m.id}`, m.location, `posted ${m.posted_at ?? 'unknown'}`, `fit **${m.fit_score}**`];
+      if (flags.length) facts.push(flags.join(', '));
+      const review = reviewer.agree ? 'agrees' : `changed ${m.fit.score} to ${reviewer.score}`;
       out.push(
         `## [${m.title}](${m.url}) at ${m.company}`,
-        `- id ${m.id} | ${m.location} | posted ${m.posted_at ?? 'unknown'} | fit **${m.fit_score}**${flags.length ? ` | ${flags.join(', ')}` : ''}`,
-        `- skills ${m.fit.dimensions.skills}, years ${m.fit.dimensions.years}, domain ${m.fit.dimensions.domain}, seniority ${m.fit.dimensions.seniority}`,
+        `- ${facts.join(' | ')}`,
+        `- skills ${d.skills}, years ${d.years}, domain ${d.domain}, seniority ${d.seniority}`,
         `- why: ${m.fit.why}`,
-        `- gaps: ${m.fit.gaps.length ? m.fit.gaps.join('; ') : 'none named'}`,
-        `- reviewer: ${m.fit.reviewer.agree ? 'agrees' : `changed ${m.fit.score} to ${m.fit.reviewer.score}`}. ${m.fit.reviewer.note}`,
+        `- gaps: ${gaps.length ? gaps.join('; ') : 'none named'}`,
+        `- reviewer: ${review}. ${reviewer.note}`,
         '',
       );
     }

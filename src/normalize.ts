@@ -164,9 +164,11 @@ export function ingestPostings(cfg: Config, db: DatabaseSync, postings: RawPosti
   const rep: IngestReport = { received: postings.length, added: 0, duplicate: 0, stale: 0, invalid: 0 };
   const byKey = db.prepare('SELECT 1 FROM jobs WHERE key = ?');
   const byHash = db.prepare('SELECT 1 FROM jobs WHERE jd_hash = ?');
-  const insert =
-    db.prepare(`INSERT INTO jobs (key, jd_hash, source, url, external_id, company, company_key, title, location, posted_at, jd_text, salary_text, remote, status, reason, first_seen, updated_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
+  const insert = db.prepare(`
+    INSERT INTO jobs (
+      key, jd_hash, source, url, external_id, company, company_key, title, location, posted_at,
+      jd_text, salary_text, remote, status, reason, first_seen, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
   for (const p of postings) {
     if (!isValidPosting(p)) {
       rep.invalid++;

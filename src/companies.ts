@@ -107,15 +107,23 @@ export function upsertCompanies(
   list: RawCompany[],
   now = new Date(),
 ): { saved: number; invalid: number } {
-  let saved = 0,
-    invalid = 0;
-  const up =
-    db.prepare(`INSERT INTO companies (key, name, mnc, tier, hq_country, employees, listed, rating_overall, rating_wlb, salary_avg_lpa, salary_source, page_url, source, business_model, funding_stage, checked_at)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(key) DO UPDATE SET name=excluded.name, mnc=CASE WHEN companies.pinned = 1 THEN companies.mnc ELSE excluded.mnc END, tier=COALESCE(companies.tier, excluded.tier), hq_country=excluded.hq_country,
-      employees=excluded.employees, listed=excluded.listed, rating_overall=excluded.rating_overall, rating_wlb=excluded.rating_wlb,
-      salary_avg_lpa=excluded.salary_avg_lpa, salary_source=excluded.salary_source, page_url=excluded.page_url, source=excluded.source,
-      business_model=excluded.business_model, funding_stage=excluded.funding_stage, checked_at=excluded.checked_at`);
+  let saved = 0;
+  let invalid = 0;
+  const up = db.prepare(`
+    INSERT INTO companies (
+      key, name, mnc, tier, hq_country, employees, listed, rating_overall, rating_wlb,
+      salary_avg_lpa, salary_source, page_url, source, business_model, funding_stage, checked_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(key) DO UPDATE SET
+      name = excluded.name,
+      mnc = CASE WHEN companies.pinned = 1 THEN companies.mnc ELSE excluded.mnc END, -- my Sheet's call stands
+      tier = COALESCE(companies.tier, excluded.tier), -- a tier already set is kept
+      hq_country = excluded.hq_country, employees = excluded.employees, listed = excluded.listed,
+      rating_overall = excluded.rating_overall, rating_wlb = excluded.rating_wlb,
+      salary_avg_lpa = excluded.salary_avg_lpa, salary_source = excluded.salary_source,
+      page_url = excluded.page_url, source = excluded.source,
+      business_model = excluded.business_model, funding_stage = excluded.funding_stage,
+      checked_at = excluded.checked_at`);
   for (const r of list) {
     if (typeof r?.name !== 'string' || !r.name.trim()) {
       invalid++;

@@ -241,11 +241,9 @@ export function gateStep(cfg: Config, db: DatabaseSync, now = new Date()) {
     .sort((a, b) => b[1] - a[1])
     .map(([k, n]) => `${n} ${k}`)
     .join('; ');
-  note(
-    cfg,
-    `gate: ${g.candidates} candidates${g.waiting ? `, ${g.waiting} waiting for company data` : ''}${filtered ? `; filtered: ${filtered}` : ''}`,
-    now,
-  );
+  const summary = [`gate: ${g.candidates} candidates`];
+  if (g.waiting) summary.push(`${g.waiting} waiting for company data`);
+  note(cfg, summary.join(', ') + (filtered ? `; filtered: ${filtered}` : ''), now);
   const cands = candidatesFor(cfg, db);
   writeFileSync(join(paths(cfg).run, 'candidates.json'), JSON.stringify(cands, null, 2));
   return { ...g, candidatesFile: join(paths(cfg).run, 'candidates.json'), toJudge: cands.length };
@@ -265,11 +263,11 @@ export function fitStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   }
   const r = ingestFit(cfg, db, results, now);
   const left = candidatesFor(cfg, db).length;
-  note(
-    cfg,
-    `fit: ${r.match} matches, ${r.weak} weak${r.rejected.length ? `, ${r.rejected.length} results rejected (${r.rejected.slice(0, 3).join(', ')})` : ''}${bad.length ? `, unreadable: ${bad.join('; ')}` : ''}${left ? `; ${left} candidate(s) not scored, retried next run` : ''}`,
-    now,
-  );
+  const summary = [`fit: ${r.match} matches`, `${r.weak} weak`];
+  if (r.rejected.length) summary.push(`${r.rejected.length} results rejected (${r.rejected.slice(0, 3).join(', ')})`);
+  if (bad.length) summary.push(`unreadable: ${bad.join('; ')}`);
+  const unscored = left ? `; ${left} candidate(s) not scored, retried next run` : '';
+  note(cfg, summary.join(', ') + unscored, now);
   return { ...r, unreadable: bad, unscored: left };
 }
 
