@@ -72,6 +72,9 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
   for (const [i, w] of (c.web ?? []).entries()) {
     if (!w?.source || !/^https:\/\/.*\{q\}/.test(w.url ?? '') || !strings(w.terms))
       errs.push(`web[${i}] needs source, an https url with {q}, and terms`);
+    // A city missing here would search the site with the plain name, which can drop its filters.
+    for (const city of w?.cities ? (c.search?.cities ?? []) : [])
+      if (!w.cities![city]) errs.push(`web[${i}] (${w.source}) has no spelling for "${city}"`);
   }
   for (const [i, b] of (c.search?.ats_boards ?? []).entries()) {
     const problem = boardProblem(b);

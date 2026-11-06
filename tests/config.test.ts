@@ -50,6 +50,15 @@ test('parseConfig rejects bad values with every problem listed', () => {
     () =>
       parseConfig(
         raw((c) => {
+          c.search.cities.push('Chennai');
+        }),
+      ),
+    /web\[0\] \(naukri\) has no spelling for "Chennai"/,
+  );
+  assert.throws(
+    () =>
+      parseConfig(
+        raw((c) => {
           c.search.country = 'India';
         }),
       ),
