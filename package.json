@@ -2,6 +2,7 @@
   "name": "job-hunt-agent",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
   "type": "module",
   "description": "Nightly job search on Claude Code: scouts, filters, fit scoring, morning report, Google Sheet tracker.",
   "engines": {
