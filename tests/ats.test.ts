@@ -4,7 +4,7 @@ import { atsPlan, boardScript } from '../src/ats.ts';
 import { workdayParts, type AtsBoard } from '../src/boards.ts';
 import { parseConfig } from '../src/config.ts';
 import { ingestPostings, type RawPosting } from '../src/normalize.ts';
-import { memDb, NOW, okLink, testConfig } from './helpers.ts';
+import { memDb, NOW, testConfig } from './helpers.ts';
 
 // The scripts run in a browser; Node gets a minimal DOMParser (strip tags, then decode entities, like textContent).
 (globalThis as any).DOMParser = class {
@@ -68,7 +68,7 @@ test('greenhouse: keeps new, recent, mid-level jobs in my places; canonical link
   assert.doesNotMatch(out[0]!.jdText, /<|&lt;/);
   assert.match(out[0]!.jdText, /Kafka & AWS/);
   const db = memDb();
-  assert.equal((await ingestPostings(cfg, db, out, okLink, NOW)).added, 1);
+  assert.equal(ingestPostings(cfg, db, out, NOW).added, 1);
 });
 
 test('lever: remote roles, posted salary, lists folded into the JD', async () => {

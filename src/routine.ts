@@ -19,11 +19,12 @@ import { runGate } from './gate.ts';
 import {
   httpLinkCheck,
   ingestPostings,
+  markDeadLinks,
   parseIndeedDetails,
   parseIndeedSearch,
   prefilter,
   type Hit,
-  type LinkCheck,
+  type LinkStatus,
   type RawPosting,
 } from './normalize.ts';
 import { normalizeText } from './names.ts';
@@ -146,12 +147,12 @@ export function hitsStep(cfg: Config, db: DatabaseSync, dir: string | undefined,
   return { hits: hits.length, skipped, keep };
 }
 
-/** Stores postings from a folder of saved Indeed details (details-*) or from one JSON postings file. */
+/** Stores postings from a folder of saved Indeed details (details-*) or one JSON postings file, then checks links. */
 export async function ingestStep(
   cfg: Config,
   db: DatabaseSync,
   source: string | undefined,
-  linkCheck: LinkCheck = httpLinkCheck,
+  linkCheck: (url: string) => Promise<LinkStatus> = httpLinkCheck,
 ) {
   let postings: RawPosting[];
   let unparsed = 0;
@@ -163,12 +164,17 @@ export async function ingestStep(
       else unparsed++;
     }
   } else postings = readJsonFile<RawPosting[]>(source);
-  const r = await ingestPostings(cfg, db, postings, linkCheck);
-  note(
-    cfg,
-    `ingest ${source?.split('/').at(-1)}: ${r.added} new, ${r.duplicate} duplicate, ${r.stale} stale, ${r.dead} dead, ${r.invalid + unparsed} unreadable`,
-  );
-  return { ...r, unparsed };
+  const r = ingestPostings(cfg, db, postings);
+  const dead = await markDeadLinks(db, linkCheck);
+  const counts = [
+    `${r.added} new`,
+    `${r.duplicate} duplicate`,
+    `${r.stale} stale`,
+    `${dead} dead`,
+    `${r.invalid + unparsed} unreadable`,
+  ];
+  note(cfg, `ingest ${source?.split('/').at(-1)}: ${counts.join(', ')}`);
+  return { ...r, dead, unparsed };
 }
 
 /** Companies of new jobs and of tonight's kept hits that need a (re)check. */

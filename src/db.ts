@@ -3,7 +3,8 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 // Job status flow:
-// new -> stale | dead | duplicate (normalizer)
+// new | stale (normalizer; duplicates are not stored)
+// new -> dead (link check: the posting returns 404/410)
 // new -> candidate | filtered (gate)
 // candidate -> match | weak (fit judge)
 // match -> approved | rejected (me) ; approved -> synced (sheet writer)
@@ -140,6 +141,11 @@ export const jobsWithStatus = (db: DatabaseSync, ...statuses: JobStatus[]) =>
   db
     .prepare(`SELECT * FROM jobs WHERE status IN (${statuses.map(() => '?').join(',')}) ORDER BY id`)
     .all(...statuses) as unknown as JobRow[];
+
+export const setStatus = (db: DatabaseSync, id: number, status: JobStatus, reason: string | null, now = new Date()) =>
+  db
+    .prepare('UPDATE jobs SET status = ?, reason = ?, updated_at = ? WHERE id = ?')
+    .run(status, reason, now.toISOString(), id);
 
 export const getJob = (db: DatabaseSync, id: number) =>
   db.prepare('SELECT * FROM jobs WHERE id = ?').get(id) as unknown as JobRow | undefined;

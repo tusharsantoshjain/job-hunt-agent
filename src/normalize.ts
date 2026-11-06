@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
-import { getCompany } from './db.ts';
+import { getCompany, jobsWithStatus, setStatus } from './db.ts';
 import { companyProblem, FRESHER_ROLE, isExcluded, locationProblem, titleProblem, yearsProblem } from './gate.ts';
 import { cityOf, companyKey, normalizeText } from './names.ts';
 
@@ -112,33 +112,43 @@ export function prefilter(
   return { keep, skipped };
 }
 
-export type LinkCheck = (url: string) => Promise<'ok' | 'dead' | 'unknown'>;
+export type LinkStatus = 'ok' | 'dead' | 'unknown';
 
 /**
- * Only 404/410 count as dead: job boards often answer bots with 403 or 429. A network error or timeout is "unknown",
- * so a job is never dropped because the check could not reach the site (the Cowork shell has no internet access).
+ * Only 404 and 410 count as dead: job sites often answer bots with 403 or 429. A network error or a timeout is
+ * "unknown", so a job is never dropped because the site could not be reached (the Cowork shell has no internet access).
  */
-export const httpLinkCheck = async (url: string, timeoutMs = 10_000): ReturnType<LinkCheck> => {
+export async function httpLinkCheck(url: string, timeoutMs = 10_000): Promise<LinkStatus> {
   try {
-    const r = await fetch(url, {
-      method: 'GET',
+    const response = await fetch(url, {
       redirect: 'follow',
       signal: AbortSignal.timeout(timeoutMs),
       headers: { 'user-agent': 'Mozilla/5.0 job-hunt-agent' },
     });
-    await r.body?.cancel();
-    return r.status === 404 || r.status === 410 ? 'dead' : r.ok ? 'ok' : 'unknown';
+    await response.body?.cancel();
+    if (response.status === 404 || response.status === 410) return 'dead';
+    return response.ok ? 'ok' : 'unknown';
   } catch {
     return 'unknown';
   }
-};
+}
+
+/** Checks the posting link of every job still waiting for the gate and marks the gone ones dead. Returns how many. */
+export async function markDeadLinks(db: DatabaseSync, check = httpLinkCheck, now = new Date()): Promise<number> {
+  let dead = 0;
+  for (const job of jobsWithStatus(db, 'new')) {
+    if ((await check(job.url)) !== 'dead') continue;
+    setStatus(db, job.id, 'dead', 'link returns 404/410', now);
+    dead++;
+  }
+  return dead;
+}
 
 export interface IngestReport {
   received: number;
   added: number;
   duplicate: number;
   stale: number;
-  dead: number;
   invalid: number;
 }
 
@@ -150,14 +160,8 @@ function isValidPosting(p: RawPosting): boolean {
   );
 }
 
-export async function ingestPostings(
-  cfg: Config,
-  db: DatabaseSync,
-  postings: RawPosting[],
-  check: LinkCheck,
-  now = new Date(),
-): Promise<IngestReport> {
-  const rep: IngestReport = { received: postings.length, added: 0, duplicate: 0, stale: 0, dead: 0, invalid: 0 };
+export function ingestPostings(cfg: Config, db: DatabaseSync, postings: RawPosting[], now = new Date()): IngestReport {
+  const rep: IngestReport = { received: postings.length, added: 0, duplicate: 0, stale: 0, invalid: 0 };
   const byKey = db.prepare('SELECT 1 FROM jobs WHERE key = ?');
   const byHash = db.prepare('SELECT 1 FROM jobs WHERE jd_hash = ?');
   const insert =
@@ -175,16 +179,12 @@ export async function ingestPostings(
       continue;
     }
     const posted = parsePosted(p.postedAt, now);
-    let status: 'new' | 'stale' | 'dead' = 'new';
+    let status: 'new' | 'stale' = 'new';
     let reason: string | null = null;
     if (posted && ageDays(posted, now) > cfg.filters.max_age_days) {
       status = 'stale';
       reason = `posted ${posted}`;
       rep.stale++;
-    } else if ((await check(p.url)) === 'dead') {
-      status = 'dead';
-      reason = 'link returns 404/410';
-      rep.dead++;
     } else rep.added++;
     const remote = p.remote === true || cityOf(cfg, p.location) === 'remote';
     const ts = now.toISOString();

@@ -37,8 +37,6 @@ export const posting = (o: Partial<RawPosting> = {}): RawPosting => ({
   ...o,
 });
 
-export const okLink = async () => 'ok' as const;
-
 /** A valid fit result for a job; override any field. */
 export const fit = (jobId: number, score: number, o: Partial<FitResult> = {}): FitResult => ({
   jobId,
@@ -54,7 +52,7 @@ export const fit = (jobId: number, score: number, o: Partial<FitResult> = {}): F
 export async function twoCandidates(over?: (c: Record<string, any>) => void) {
   const cfg = testConfig(over);
   const db = memDb();
-  await ingestPostings(
+  ingestPostings(
     cfg,
     db,
     [
@@ -71,7 +69,6 @@ export async function twoCandidates(over?: (c: Record<string, any>) => void) {
         jdText: 'Mastercard 2+ years. '.repeat(20),
       }),
     ],
-    okLink,
     NOW,
   );
   const big = { hqCountry: 'US', employees: '10,000+', ratingOverall: 4, ratingWlb: 4, tier: 'GCC / bank' };

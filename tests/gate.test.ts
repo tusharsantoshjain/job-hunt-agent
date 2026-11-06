@@ -3,12 +3,12 @@ import { test } from 'node:test';
 import { seedFromSheet, upsertCompanies } from '../src/companies.ts';
 import { locationProblem, runGate, salaryMaxLpa, titleProblem, yearsProblem } from '../src/gate.ts';
 import { ingestPostings } from '../src/normalize.ts';
-import { memDb, NOW, okLink, posting, testConfig } from './helpers.ts';
+import { memDb, NOW, posting, testConfig } from './helpers.ts';
 
 async function setup(over?: (c: Record<string, any>) => void) {
   const cfg = testConfig(over);
   const db = memDb();
-  await ingestPostings(
+  ingestPostings(
     cfg,
     db,
     [
@@ -25,7 +25,6 @@ async function setup(over?: (c: Record<string, any>) => void) {
       }),
       posting({ company: 'NotCached', title: 'Software Engineer', jdText: 'NotCached 2+ years. '.repeat(20) }),
     ],
-    okLink,
     NOW,
   );
   const big = { hqCountry: 'GB', employees: '10,000+', ratingOverall: 4, ratingWlb: 4 };
@@ -148,7 +147,7 @@ test('runGate applies every rule and leaves uncached companies for later', async
 test('a company from my Sheet with no Indeed ratings is flagged, not filtered', async () => {
   const cfg = testConfig();
   const db = memDb();
-  await ingestPostings(cfg, db, [posting({ company: 'Tesco', title: 'SDE II' })], okLink, NOW);
+  ingestPostings(cfg, db, [posting({ company: 'Tesco', title: 'SDE II' })], NOW);
   seedFromSheet(cfg, db, [{ company: 'Tesco', tier: 'GCC / bank' }]);
   upsertCompanies(cfg, db, [{ name: 'Tesco', hqCountry: 'GB', employees: '10,000+' }], NOW);
   assert.equal(runGate(cfg, db, NOW).candidates, 1);
@@ -161,7 +160,7 @@ test('a company from my Sheet with no Indeed ratings is flagged, not filtered', 
 test('runGate accepts wanted non-MNC types and flags them; others are filtered', async () => {
   const cfg = testConfig();
   const db = memDb();
-  await ingestPostings(
+  ingestPostings(
     cfg,
     db,
     [
@@ -169,7 +168,6 @@ test('runGate accepts wanted non-MNC types and flags them; others are filtered',
       posting({ company: 'Tinyco', title: 'SDE II' }),
       posting({ company: 'Outsourceco', title: 'Software Engineer' }),
     ],
-    okLink,
     NOW,
   );
   const good = { ratingOverall: 4, ratingWlb: 4, salaryAvgLpa: 20 };
@@ -216,13 +214,7 @@ test('company_types ["any"] lets a company of unknown type through, without a ty
       c.filters.company_types = types;
     });
     const db = memDb();
-    await ingestPostings(
-      cfg,
-      db,
-      [posting({ company: 'Mystery', jdText: 'Mystery 2+ years. '.repeat(20) })],
-      okLink,
-      NOW,
-    );
+    ingestPostings(cfg, db, [posting({ company: 'Mystery', jdText: 'Mystery 2+ years. '.repeat(20) })], NOW);
     upsertCompanies(cfg, db, [{ name: 'Mystery', ratingOverall: 4, ratingWlb: 4 }], NOW); // no HQ or model: type unknown
     runGate(cfg, db, NOW);
     return db.prepare('SELECT status, reason, flags FROM jobs').get() as {

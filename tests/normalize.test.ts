@@ -4,8 +4,8 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { upsertCompanies } from '../src/companies.ts';
 import { cityOf, companyKey } from '../src/names.ts';
-import { httpLinkCheck, ingestPostings, parsePosted, prefilter } from '../src/normalize.ts';
-import { memDb, NOW, okLink, posting, testConfig } from './helpers.ts';
+import { httpLinkCheck, ingestPostings, markDeadLinks, parsePosted, prefilter } from '../src/normalize.ts';
+import { memDb, NOW, posting, testConfig } from './helpers.ts';
 
 test('parsePosted handles Indeed, short and ISO dates', () => {
   assert.equal(parsePosted('October 01, 2026'), '2026-10-01');
@@ -33,11 +33,11 @@ test('cityOf maps aliases and remote', () => {
   assert.equal(cityOf(cfg, 'Chennai, Tamil Nadu'), null);
 });
 
-test('ingest dedupes by key and by JD text, drops stale and dead', async () => {
+test('ingest dedupes by key and by JD text and marks stale postings', () => {
   const cfg = testConfig();
   const db = memDb();
   const jd = 'Unique description for the Tesco role with Java and Kafka. '.repeat(8);
-  const r = await ingestPostings(
+  const r = ingestPostings(
     cfg,
     db,
     [
@@ -46,24 +46,23 @@ test('ingest dedupes by key and by JD text, drops stale and dead', async () => {
       posting({ company: 'Tesco', title: 'SDE II', jdText: jd }),
       posting({ company: 'Tesco Bengaluru', title: 'Software Development Engineer II', jdText: jd }), // same JD
       posting({ company: 'Sabre', postedAt: 'August 01, 2026' }),
-      posting({ company: 'Cisco', url: 'https://dead.example/x' }),
+      posting({ company: 'Cisco', url: 'https://jobs.example/x' }),
       posting({ company: '', url: 'not a url' }),
     ],
-    async (u) => (u.includes('dead') ? 'dead' : 'ok'),
     NOW,
   );
-  assert.deepEqual(r, { received: 7, added: 2, duplicate: 2, stale: 1, dead: 1, invalid: 1 });
+  assert.deepEqual(r, { received: 7, added: 3, duplicate: 2, stale: 1, invalid: 1 });
   const st = db
     .prepare('SELECT company, status FROM jobs ORDER BY id')
     .all()
     .map((x: any) => `${x.company}:${x.status}`);
-  assert.deepEqual(st, ['Telstra:new', 'Tesco:new', 'Sabre:stale', 'Cisco:dead']);
+  assert.deepEqual(st, ['Telstra:new', 'Tesco:new', 'Sabre:stale', 'Cisco:new']);
 });
 
 test('prefilter skips known, old, excluded, senior and out-of-area hits', async () => {
   const cfg = testConfig();
   const db = memDb();
-  await ingestPostings(cfg, db, [posting()], okLink, NOW);
+  ingestPostings(cfg, db, [posting()], NOW);
   const base = { source: 'indeed', url: 'https://x', location: 'Pune', postedAt: 'October 20, 2026' };
   const { keep, skipped } = prefilter(
     cfg,
@@ -207,4 +206,37 @@ test('httpLinkCheck over real HTTP: only 404 and 410 are dead; errors, blocks an
   assert.equal(await check('/slow'), 'unknown'); // timed out
   assert.equal(await httpLinkCheck('http://127.0.0.1:1/nothing-listens-here', 300), 'unknown');
   assert.equal(await httpLinkCheck('not a url', 300), 'unknown');
+});
+
+test('markDeadLinks marks only jobs waiting for the gate whose link is gone', async () => {
+  const cfg = testConfig();
+  const db = memDb();
+  ingestPostings(
+    cfg,
+    db,
+    [
+      posting({ company: 'Tesco', url: 'https://jobs.example/gone' }),
+      posting({ company: 'Cisco', url: 'https://jobs.example/open' }),
+      posting({ company: 'Sabre', url: 'https://jobs.example/gone-too', postedAt: 'August 01, 2026' }), // stale, not checked
+    ],
+    NOW,
+  );
+  const checked: string[] = [];
+  const check = async (url: string) => {
+    checked.push(url);
+    return url.includes('gone') ? ('dead' as const) : ('ok' as const);
+  };
+  assert.equal(await markDeadLinks(db, check, NOW), 1);
+  const rows = db.prepare('SELECT company, status, reason FROM jobs ORDER BY id').all() as {
+    company: string;
+    status: string;
+    reason: string | null;
+  }[];
+  assert.deepEqual(
+    rows.map((r) => `${r.company}:${r.status}`),
+    ['Tesco:dead', 'Cisco:new', 'Sabre:stale'],
+  );
+  assert.equal(rows[0]!.reason, 'link returns 404/410');
+  assert.deepEqual(checked, ['https://jobs.example/gone', 'https://jobs.example/open']);
+  assert.equal(await markDeadLinks(db, check, NOW), 0); // a dead job is not checked again
 });

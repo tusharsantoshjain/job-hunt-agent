@@ -19,7 +19,7 @@ import {
   paths,
   reportStep,
 } from '../src/routine.ts';
-import { fit, memDb, NOW, okLink, testConfig, twoCandidates } from './helpers.ts';
+import { fit, memDb, NOW, testConfig, twoCandidates } from './helpers.ts';
 
 test('buildPlan rotates careers pages, oldest first, only after markCareers', () => {
   const cfg = testConfig((c) => {
@@ -133,7 +133,7 @@ test('hits, ingest and companies-due read the saved scout output of a night', as
 
   copyFileSync(join(REPO, 'tests', 'fixtures', 'indeed-details.md'), join(dir, 'details-1.md'));
   writeFileSync(join(dir, 'details-2.md'), 'not a job posting');
-  const ingested = await ingestStep(cfg, db, dir, okLink);
+  const ingested = await ingestStep(cfg, db, dir, async () => 'ok');
   assert.equal(ingested.received, 1);
   assert.equal(ingested.unparsed, 1);
   assert.ok(companiesDueStep(cfg, db).includes('Goodco')); // kept hits need company facts before details
@@ -146,9 +146,12 @@ test('hits, ingest and companies-due read the saved scout output of a night', as
     'utf8',
   );
   assert.match(notes, /scout: 1 Indeed searches, 1 web source files, 3 hits/);
-  assert.match(notes, /ingest night: .* 1 unreadable/);
+  assert.match(notes, /ingest night: .* 0 dead, 1 unreadable/);
   assert.throws(() => hitsStep(cfg, db, join(dir, 'missing'), false), /folder not found/);
-  await assert.rejects(ingestStep(cfg, db, join(dir, 'none.json'), okLink), /file not found/);
+  await assert.rejects(
+    ingestStep(cfg, db, join(dir, 'none.json'), async () => 'ok'),
+    /file not found/,
+  );
 });
 
 test('doctor reports a missing profile, then a profile older than the vault notes', () => {
