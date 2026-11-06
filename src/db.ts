@@ -9,16 +9,7 @@ import { DatabaseSync } from 'node:sqlite';
 // candidate -> match | weak (fit judge)
 // match -> approved | rejected (me) ; approved -> synced (sheet writer)
 export type JobStatus =
-  | 'new'
-  | 'stale'
-  | 'dead'
-  | 'filtered'
-  | 'candidate'
-  | 'match'
-  | 'weak'
-  | 'approved'
-  | 'rejected'
-  | 'synced';
+  'new' | 'stale' | 'dead' | 'filtered' | 'candidate' | 'match' | 'weak' | 'approved' | 'rejected' | 'synced';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS jobs (
