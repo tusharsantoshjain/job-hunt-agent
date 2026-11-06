@@ -20,7 +20,6 @@ import {
   readJsonFile,
   reportStep,
   statusCounts,
-  uninstallNightly,
 } from './routine.ts';
 import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type RoleCell } from './sheet.ts';
 
@@ -43,8 +42,7 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   sheet-plan <sheet-rows.json>     plan Sheet writes for approved jobs
   sheet-ack <plan.json>            mark the planned jobs synced
   sheet-links <role-cells.json>     give every company row without a link the company search link
-  status | doctor
-  uninstall                        remove the old v1 launchd job (run on the Mac)`;
+  status | doctor`;
 
 const print = (v: unknown) => console.log(typeof v === 'string' ? v : JSON.stringify(v, null, 2));
 
@@ -143,8 +141,6 @@ async function main(argv: string[]) {
       const issues = doctorIssues(cfg);
       return print(issues.length ? `doctor:\n- ${issues.join('\n- ')}` : 'doctor: clean');
     }
-    case 'uninstall':
-      return print(uninstallNightly());
     default:
       throw new Error(`unknown command ${cmd}\n\n${USAGE}`);
   }

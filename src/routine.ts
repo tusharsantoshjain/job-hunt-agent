@@ -1,4 +1,3 @@
-import { spawnSync } from 'node:child_process';
 import {
   appendFileSync,
   existsSync,
@@ -6,11 +5,9 @@ import {
   readFileSync,
   readdirSync,
   renameSync,
-  rmSync,
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { atsPlan } from './ats.ts';
@@ -296,13 +293,4 @@ export function reportStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   writeFileSync(file, report);
   appendFileSync(paths(cfg).log, `${now.toISOString()} run\n${lines.map((l) => `  ${l}`).join('\n')}\n`);
   return { file, report };
-}
-
-/** Removes the old launchd job from v1. Run on the Mac itself: the Cowork shell cannot reach launchd. */
-export function uninstallNightly(): string {
-  const file = join(homedir(), 'Library', 'LaunchAgents', 'com.job-hunt-agent.nightly.plist');
-  if (!existsSync(file)) return 'not installed';
-  spawnSync('launchctl', ['bootout', `gui/${String(process.getuid?.() ?? 501)}`, file]);
-  rmSync(file);
-  return 'launchd job removed';
 }

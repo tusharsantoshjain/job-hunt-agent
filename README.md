@@ -84,7 +84,7 @@ npm test && npm run typecheck
 Then in Cowork: connect the folder that contains the repo and create a scheduled task that requires this computer, with the prompt "Run the job-hunt-agent nightly skill" (it reads `skills/nightly/SKILL.md`). Morning review: ask Cowork to "review job matches" (`skills/review`). Claude Code also works: `/plugin marketplace add /path/to/job-hunt-agent`.
 
 ## Commands
-`bin/jha help` lists them. `bin/jha uninstall` removes the launchd job left by v1, if you ran that version.
+`bin/jha help` lists them.
 
 ## Privacy
 - `config/` (except `*.example.*`) and `data/` are gitignored: resume, profile, thresholds, salary notes, the database and reports never get committed.
