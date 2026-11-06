@@ -37,7 +37,7 @@ flowchart TB
 | --- | --- | --- |
 | Scouts (Indeed connector; Naukri, LinkedIn Jobs, Wellfound, Instahyre and careers pages in the built-in browser) | Claude; raw output saved and parsed by code | `skills/nightly`, `src/indeed.ts` |
 | Company job boards (Greenhouse, Lever, Workday public APIs) | code writes a script per board; Claude runs it in the built-in browser | `src/ats.ts`, `src/boards.ts` |
-| Prefilter, normalizer (dedupe by company/title/city and by JD text, 30-day cutoff, 404/410 link check) | code | `src/ingest.ts` |
+| Prefilter, ingest (dedupe by company/title/city and by JD text, 30-day cutoff, 404/410 link check) | code | `src/ingest.ts` |
 | Company cache (MNC flag, ratings, salary, refreshed monthly) | code | `src/companies.ts` |
 | Filter gate (MNC, level, years, location, remote work authorization, salary, ratings) | code | `src/gate.ts` |
 | Fit judge + second reviewer | subagents | `agents/fit-judge.md`, `agents/fit-reviewer.md`, `skills/nightly` step 7 |
@@ -166,7 +166,7 @@ Then in Cowork: connect the folder that contains the repo and create a scheduled
 - The vault is read only by `/job-hunt-agent:profile`, and only the folders in `vault.folders`. The report step only compares file times to say when the profile is stale.
 
 ## Roadmap
-- v1 (now): scouts, normalizer, company cache, gate, fit judge, Sheet writer, morning report, Cowork scheduled task.
+- v1 (now): scouts, ingest, company cache, gate, fit judge, Sheet writer, morning report, Cowork scheduled task.
 - v2: past decisions as examples for the fit judge, Gmail inbox watcher proposing stage updates. (Company job boards and resume tailoring for approved matches are in.)
 - v3: weekly outcome analyst, interview-prep trigger on invites.
 Move on only once v1's matches are good.

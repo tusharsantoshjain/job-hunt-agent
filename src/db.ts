@@ -3,7 +3,7 @@ import { dirname } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 
 // Job status flow:
-// new | stale (normalizer; duplicates are not stored)
+// new | stale (ingest; duplicates are not stored)
 // new -> dead (link check: the posting returns 404/410)
 // new -> candidate | filtered (gate)
 // candidate -> match | weak (fit judge)
