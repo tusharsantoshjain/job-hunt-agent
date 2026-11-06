@@ -3,12 +3,14 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, renam
 import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import { atsPlan } from './ats.ts';
 import { myYears, type Config } from './config.ts';
 import { companiesDue } from './companies.ts';
-import { jobsWithStatus } from './db.ts';
+import { getJob, jobsWithStatus } from './db.ts';
 import { candidatesFor, ingestFit, type FitResult } from './fit.ts';
 import { runGate } from './gate.ts';
 import { httpLinkCheck, ingestPostings, parseIndeedDetails, parseIndeedSearch, prefilter, type Hit, type LinkCheck, type RawPosting } from './normalize.ts';
+import { normalizeText } from './names.ts';
 import { renderReport } from './report.ts';
 import { scrub } from './scrub.ts';
 
@@ -22,6 +24,7 @@ export const paths = (cfg: Config) => ({
   reports: join(cfg.data_dir, 'reports'),
   log: join(cfg.data_dir, 'logs', 'nightly.log'),
   careers: join(cfg.data_dir, 'careers-checked.json'),
+  applications: join(cfg.data_dir, 'applications'),
 });
 
 /** The run's calendar day (YYYY-MM-DD) in the configured timezone. */
@@ -132,6 +135,33 @@ export function doctorIssues(cfg: Config): string[] {
     Number(process.versions.node.split('.')[0]) < 22 && `node ${process.versions.node} is too old (need 22.18+)`,
   ];
   return issues.filter((i): i is string => typeof i === 'string');
+}
+
+/** Writes one browser script per company job board to data/run/ats-NN.js; the nightly skill runs each on its page. */
+export function atsStep(cfg: Config, db: DatabaseSync, now = new Date()) {
+  ensureDirs(cfg);
+  return atsPlan(cfg, db, now).map(({ script, ...board }, i) => {
+    const scriptFile = join(paths(cfg).run, `ats-${String(i + 1).padStart(2, '0')}.js`);
+    writeFileSync(scriptFile, script);
+    return { ...board, scriptFile };
+  });
+}
+
+/** Writes a job's posting, fit gaps and JD to data/applications/<id>-<company>/job.md, the input for resume tailoring. */
+export function jdStep(cfg: Config, db: DatabaseSync, jobId: number) {
+  const job = getJob(db, jobId);
+  if (!job) throw new Error(`no job ${jobId}`);
+  const dir = join(paths(cfg).applications, `${job.id}-${normalizeText(job.company).replace(/ /g, '-')}`);
+  mkdirSync(dir, { recursive: true });
+  const gaps = job.fit_json ? (JSON.parse(job.fit_json) as FitResult).gaps : [];
+  const file = join(dir, 'job.md');
+  writeFileSync(file, [
+    `# ${job.title} at ${job.company}`, '',
+    `- Location: ${job.location}`, `- Posting: ${job.url}`,
+    ...(job.fit_score !== null ? [`- Fit ${job.fit_score}; gaps: ${gaps.join('; ') || 'none named'}`] : []),
+    '', '## Job description', '', job.jd_text, '',
+  ].join('\n'));
+  return { dir, file };
 }
 
 /** Gate over new jobs, then write candidates.json for the judge. */

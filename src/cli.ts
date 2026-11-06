@@ -5,7 +5,7 @@ import { seedFromSheet, upsertCompanies, type RawCompany } from './companies.ts'
 import { openDb } from './db.ts';
 import { decide, pendingMatches } from './fit.ts';
 import {
-  buildPlan, companiesDueStep, doctorIssues, fitStep, gateStep, hitsStep, ingestStep, markCareers, note, paths, readJsonFile, reportStep, statusCounts, uninstallNightly,
+  atsStep, buildPlan, companiesDueStep, doctorIssues, fitStep, gateStep, hitsStep, ingestStep, jdStep, markCareers, note, paths, readJsonFile, reportStep, statusCounts, uninstallNightly,
 } from './routine.ts';
 import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type RoleCell } from './sheet.ts';
 
@@ -15,6 +15,7 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   hits <dir> [--final]             parse saved Indeed results (search-*.json|md) and browser hits (web-*.json), prefilter; prints what needs details
   ingest <dir | postings.json>     dir: saved Indeed details (details-*.md|json); file: a JSON postings array
   careers-done <company> ...       record careers pages checked tonight
+  ats                              write data/run/ats-NN.js, one browser script per company job board (search.ats_boards)
   companies-due                    companies of new jobs and kept hits missing from the cache or past the refresh window
   companies-ingest <companies.json>
   gate                             match rules over new jobs; writes data/run/candidates.json
@@ -23,6 +24,7 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   note "<text>"                    add a line to the day's notes
   pending [--json]                 matches waiting for my decision
   decide <jobId> approve|reject ["reason"]
+  jd <jobId>                       write the job's JD to data/applications/<id>-<company>/job.md for resume tailoring
   sheet-plan <sheet-rows.json>     plan Sheet writes for approved jobs
   sheet-ack <plan.json>            mark the planned jobs synced
   sheet-links <role-cells.json>     give every company row without a link the company search link
@@ -94,6 +96,13 @@ async function main(argv: string[]) {
     }
     case 'sheet-ack':
       return print(`synced ${ackSheet(db, readJsonFile<SheetPlan>(args[0]))} job(s)`);
+    case 'ats':
+      return print(atsStep(cfg, db));
+    case 'jd': {
+      const jobId = Number(args[0]);
+      if (!Number.isInteger(jobId) || jobId <= 0) throw new Error('usage: jd <jobId>');
+      return print(jdStep(cfg, db, jobId));
+    }
     case 'status':
       return print(statusCounts(db));
     case 'doctor': {

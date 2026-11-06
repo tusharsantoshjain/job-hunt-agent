@@ -3,7 +3,7 @@ name: profile
 description: Builds or refreshes my career profile (config/profile.md) from my resume and the work notes in my Obsidian vault. Use for "rebuild my profile", "update career profile", or when the nightly report says the profile is stale.
 ---
 
-The profile is what the fit judge and, later, resume-tailor treat as true. It must hold only facts I wrote myself.
+The profile is what the fit judge and resume-tailor (in the review skill) treat as true. It must hold only facts I wrote myself.
 
 ## Inputs
 - `config/config.json`: `vault.root` and `vault.folders` (only these folders are read).
