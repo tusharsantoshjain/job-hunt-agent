@@ -44,8 +44,8 @@ flowchart TB
 | Fit ingest, decisions | code | `src/fit.ts` |
 | Morning report | code | `src/report.ts` -> `data/reports/<day>.md` |
 | Review and Sheet sync | Claude + code planner | `skills/review`, `src/sheet.ts` |
-| Resume tailoring for approved jobs (optional) | the resume-tailor skill, fed by `jha jd` | `skills/review`, `src/routine.ts` |
-| Run steps (plan, gate, fit ingest, report) | code | `src/routine.ts` |
+| Resume tailoring for approved jobs (optional) | the resume-tailor skill, fed by `jha jd` | `skills/review`, `src/steps.ts` |
+| Run steps (plan, gate, fit ingest, report) | code | `src/steps.ts` |
 | Career profile from resume and vault | Claude | `skills/profile` -> `config/profile.md` |
 
 The TypeScript core cannot call claude.ai connectors. Claude fetches, saves the connector output verbatim under `data/inbox/raw/<day>/`, and `bin/jha` parses, filters and stores it. The core validates everything it reads.
@@ -57,7 +57,7 @@ Four layers; imports only point down, and there are no import cycles.
 | Layer | Modules | Job |
 | --- | --- | --- |
 | Entry | `cli.ts` | Reads arguments, calls one step, prints the result. No logic. |
-| Steps | `routine.ts` | One function per `bin/jha` command (plan, hits, ingest, ats, companies-due, gate, fit, report, jd, doctor): reads and writes files, writes the day's notes. |
+| Steps | `steps.ts` | One function per `bin/jha` command (plan, hits, ingest, ats, companies-due, gate, fit, report, jd, doctor): reads and writes files, writes the day's notes. |
 | Domain | `normalize.ts`, `gate.ts`, `companies.ts`, `fit.ts`, `sheet.ts`, `report.ts`, `ats.ts` | Parsing and ingest (plus the dead-link check), filter rules, company facts and types, fit results and decisions, the Sheet write plan, the morning report, the board scripts. Pure logic over the database; no network except the link check. |
 | Foundation | `db.ts`, `config.ts`, `names.ts`, `boards.ts`, `scrub.ts` | SQLite schema and row types, config loading and validation, company and place names, job board types, redaction of employer-internal terms. |
 

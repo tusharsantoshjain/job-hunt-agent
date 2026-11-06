@@ -18,7 +18,7 @@ import {
   note,
   paths,
   reportStep,
-} from '../src/routine.ts';
+} from '../src/steps.ts';
 import { fit, memDb, NOW, testConfig, twoCandidates } from './helpers.ts';
 
 test('buildPlan rotates careers pages, oldest first, only after markCareers', () => {

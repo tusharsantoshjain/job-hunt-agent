@@ -20,7 +20,7 @@ import {
   readJsonFile,
   reportStep,
   statusCounts,
-} from './routine.ts';
+} from './steps.ts';
 import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type RoleCell } from './sheet.ts';
 
 const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
@@ -46,7 +46,7 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
 
 const print = (v: unknown) => console.log(typeof v === 'string' ? v : JSON.stringify(v, null, 2));
 
-// Only argument parsing and output here; the work lives in routine.ts and the modules it calls.
+// Only argument parsing and output here; the work lives in steps.ts and the modules it calls.
 async function main(argv: string[]) {
   const [cmd, ...args] = argv;
   if (!cmd || cmd === 'help' || cmd === '--help') return print(USAGE);
