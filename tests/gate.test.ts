@@ -102,6 +102,7 @@ test('locationProblem: cities, remote open to India, US-only remote', () => {
   assert.match(locationProblem(cfg, 'Switzerland, Remote, Switzerland, Zurich', '')!, /another country/);
   assert.equal(locationProblem(cfg, 'India, Remote', ''), null);
   assert.equal(locationProblem(cfg, 'Remote, Bengaluru', ''), null);
+  assert.match(locationProblem(cfg, 'Remote, Indiana', '')!, /another country/);
   assert.match(
     locationProblem(cfg, 'Remote', 'Candidates must be authorized to work in the United States')!,
     /authorization/,

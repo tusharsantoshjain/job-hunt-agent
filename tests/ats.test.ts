@@ -92,6 +92,14 @@ test('lever: remote roles, posted salary, lists folded into the JD', async () =>
         categories: { location: 'Pune' },
         descriptionPlain: JD,
       },
+      {
+        text: 'Software Engineer',
+        hostedUrl: 'https://jobs.lever.co/beta/a3',
+        createdAt: Date.parse(days(3)),
+        workplaceType: 'remote',
+        categories: { location: 'Indiana' }, // not India
+        descriptionPlain: JD,
+      },
     ],
   });
   assert.equal(out.length, 1);

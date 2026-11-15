@@ -61,7 +61,7 @@ async function readBoard(P: ScriptParams): Promise<string> {
       .replace(/\bremote\b/g, ' ')
       .replace(/[^a-z]+/g, ' ')
       .trim();
-    return P.remote && /\bremote\b/.test(l) && (rest === '' || rest.includes(P.home));
+    return P.remote && /\bremote\b/.test(l) && (rest === '' || ` ${rest} `.includes(` ${P.home} `));
   };
   const titleOk = (title: string) => engineering.test(title) && !senior.test(title) && !junior.test(title);
   const wanted = (title: string, location: string | undefined, ageDays: number | null, url: string) =>

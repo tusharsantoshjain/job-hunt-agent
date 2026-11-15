@@ -42,7 +42,8 @@ export function remoteAbroad(cfg: Pick<Config, 'search'>, location: string): boo
   const home = [homeCountry(cfg), ...cfg.search.cities, ...Object.keys(cfg.search.city_aliases)].map((p) =>
     p.toLowerCase(),
   );
-  return rest !== '' && !home.some((p) => rest.includes(p));
+  // Whole words: "Indiana" is not "India".
+  return rest !== '' && !home.some((p) => ` ${rest} `.includes(` ${p} `));
 }
 
 export function locationProblem(cfg: Config, location: string, jd: string): string | null {
