@@ -64,5 +64,15 @@ test('parseConfig rejects bad values with every problem listed', () => {
       ),
     /search.country/,
   );
+  assert.throws(
+    () =>
+      parseConfig(
+        raw((c) => {
+          delete c.sheet.first_data_row;
+          delete c.sheet.tiers;
+        }),
+      ),
+    /first_data_row[\s\S]*tiers/,
+  );
   assert.doesNotThrow(() => parseConfig(raw(() => {})));
 });

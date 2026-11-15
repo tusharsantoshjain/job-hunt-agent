@@ -96,6 +96,9 @@ export function parseConfig(raw: unknown, repo = REPO): Config {
       'filters.company_types must list some of mnc, indian_product, funded_startup, early_startup, it_services, or be ["any"]',
     );
   if (!c.sheet?.spreadsheet_id || !c.sheet?.tab) errs.push('sheet.spreadsheet_id and sheet.tab are required');
+  if (!Number.isInteger(c.sheet?.first_data_row) || c.sheet.first_data_row < 1)
+    errs.push('sheet.first_data_row must be a whole number, 1 or more');
+  if (!strings(c.sheet?.tiers)) errs.push('sheet.tiers must be a non-empty list of strings');
   const timezone = c.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   try {
     new Intl.DateTimeFormat('en-CA', { timeZone: timezone });
