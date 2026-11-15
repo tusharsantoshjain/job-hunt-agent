@@ -195,10 +195,24 @@ export async function ingestStep(
   return { ...r, dead, unparsed };
 }
 
-/** Companies of new jobs and of tonight's kept hits that need a (re)check. */
-export function companiesDueStep(cfg: Config, db: DatabaseSync) {
+// Each company is one connector call (plus searches) in the night's context; past this many the run can run out of room.
+const COMPANIES_PER_NIGHT = 25;
+
+/**
+ * Companies that need a (re)check, at most COMPANIES_PER_NIGHT: those of jobs already stored (waiting at the gate)
+ * first, then those of tonight's kept hits. The rest come the next night.
+ */
+export function companiesDueStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   const kept = readJsonOr<{ company: string }[]>(join(paths(cfg).run, 'hits-keep.json'), []);
-  return companiesDue(cfg, db, [...jobsWithStatus(db, 'new').map((j) => j.company), ...kept.map((h) => h.company)]);
+  const due = companiesDue(
+    cfg,
+    db,
+    [...jobsWithStatus(db, 'new').map((j) => j.company), ...kept.map((h) => h.company)],
+    now,
+  );
+  if (due.length > COMPANIES_PER_NIGHT)
+    note(cfg, `companies: ${due.length - COMPANIES_PER_NIGHT} more due, checked next night`, now);
+  return due.slice(0, COMPANIES_PER_NIGHT);
 }
 
 export const statusCounts = (db: DatabaseSync) =>

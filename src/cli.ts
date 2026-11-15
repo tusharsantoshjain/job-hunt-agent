@@ -31,7 +31,7 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   ingest <dir | postings.json>     dir: saved Indeed details (details-*.md|json); file: a JSON postings array
   careers-done <company> ...       record careers pages checked tonight
   ats                              write data/run/ats-NN.js, one browser script per company job board (search.ats_boards)
-  companies-due                    companies of new jobs and kept hits missing from the cache or past the refresh window
+  companies-due                    up to 25 companies missing from the cache or past the refresh window, stored jobs' first
   companies-ingest <companies.json>
   gate                             match rules over new jobs; writes data/run/candidates.json
   fit-ingest                       read data/run/fit-reviewed-*.json

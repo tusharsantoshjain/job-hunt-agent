@@ -5,6 +5,7 @@ import { test } from 'node:test';
 import { REPO } from '../src/config.ts';
 import { openDb } from '../src/db.ts';
 import { ingestFit } from '../src/fit.ts';
+import { ingestPostings } from '../src/ingest.ts';
 import {
   atsStep,
   backupDb,
@@ -21,7 +22,7 @@ import {
   paths,
   reportStep,
 } from '../src/steps.ts';
-import { fit, memDb, NOW, testConfig, twoCandidates } from './helpers.ts';
+import { fit, memDb, NOW, posting, testConfig, twoCandidates } from './helpers.ts';
 
 test('buildPlan rotates careers pages, oldest first, only after markCareers', () => {
   const cfg = testConfig((c) => {
@@ -192,4 +193,25 @@ test('backupDb copies the database once a day', async () => {
   assert.equal(backupDb(cfg, db, '2026-10-29'), file); // the first copy of the day stays
   const copy = openDb(file);
   assert.equal((copy.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n, 2);
+});
+
+test('companies-due asks for at most 25 companies a night, stored jobs first', () => {
+  const cfg = testConfig();
+  const db = memDb();
+  const names = Array.from({ length: 30 }, (_, i) => `Company ${String.fromCharCode(65 + (i % 26))}${i}`);
+  ingestPostings(
+    cfg,
+    db,
+    names.map((company, i) =>
+      posting({ company, url: `https://to.indeed.com/${i}`, jdText: `${company} role. `.repeat(20) }),
+    ),
+    NOW,
+  );
+  buildPlan(cfg, NOW);
+  writeFileSync(join(paths(cfg).run, 'hits-keep.json'), JSON.stringify([{ company: 'Hit Only' }]));
+  const due = companiesDueStep(cfg, db, NOW);
+  assert.equal(due.length, 25);
+  assert.equal(due[0], names[0]);
+  assert.ok(!due.includes('Hit Only'));
+  assert.match(readFileSync(join(paths(cfg).run, `notes-${buildPlan(cfg, NOW).day}.txt`), 'utf8'), /6 more due/);
 });
