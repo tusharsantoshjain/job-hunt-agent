@@ -4,7 +4,14 @@ import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { upsertCompanies } from '../src/companies.ts';
 import { cityOf, companyKey } from '../src/names.ts';
-import { httpLinkCheck, ingestPostings, markDeadLinks, parsePosted, prefilter } from '../src/ingest.ts';
+import {
+  httpLinkCheck,
+  ingestPostings,
+  markDeadLinks,
+  parsePosted,
+  prefilter,
+  type RawPosting,
+} from '../src/ingest.ts';
 import { memDb, NOW, posting, testConfig } from './helpers.ts';
 
 test('parsePosted handles Indeed, short and ISO dates', () => {
@@ -239,4 +246,24 @@ test('markDeadLinks marks only jobs waiting for the gate whose link is gone', as
   assert.equal(rows[0]!.reason, 'link returns 404/410');
   assert.deepEqual(checked, ['https://jobs.example/gone', 'https://jobs.example/open']);
   assert.equal(await markDeadLinks(db, check, NOW), 0); // a dead job is not checked again
+});
+
+test('ingest: a shared company intro is not a duplicate, the same JD reposted is', () => {
+  const cfg = testConfig();
+  const db = memDb();
+  const intro = 'Acme builds payments software used by millions of people across the world. '.repeat(25);
+  const acme = (o: Partial<RawPosting>) =>
+    posting({ source: 'greenhouse', company: 'Acme', title: 'Software Engineer', ...o });
+  const r = ingestPostings(
+    cfg,
+    db,
+    [
+      acme({ url: 'https://boards.greenhouse.io/acme/jobs/1', jdText: `${intro} Team: payments API in Java.` }),
+      acme({ url: 'https://boards.greenhouse.io/acme/jobs/2', jdText: `${intro} Team: web app in React.` }),
+      acme({ url: 'https://acme.com/careers/1', jdText: `${intro} Team: payments API in Java.` }),
+    ],
+    NOW,
+  );
+  assert.equal(r.added, 2);
+  assert.equal(r.duplicate, 1);
 });

@@ -29,9 +29,10 @@ const jobKey = (cfg: Config, p: Hit) =>
   p.source === 'indeed'
     ? `${companyKey(cfg, p.company)}|${normalizeText(p.title)}|${cityOf(cfg, p.location) ?? normalizeText(p.location)}`
     : `${p.source}|${p.url.split('?')[0]}`;
-// Same JD reposted under another company label or URL is the same job.
+// Same JD reposted under another company label, title or URL is the same job. The whole JD is hashed: postings at one
+// company often open with the same long company introduction.
 const jdHash = (jd: string) =>
-  jd.trim().length < 200 ? null : createHash('sha1').update(normalizeText(jd).slice(0, 1500)).digest('hex');
+  jd.trim().length < 200 ? null : createHash('sha1').update(normalizeText(jd)).digest('hex');
 
 const MONTHS: Record<string, number> = {
   jan: 0,
