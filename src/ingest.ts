@@ -49,15 +49,17 @@ const MONTHS: Record<string, number> = {
   dec: 11,
 };
 
-/** ISO "2026-10-01", "October 01, 2026", "1 Oct 2026", "3 days ago", "3+ weeks ago", "Today" -> "2026-10-01"; anything else -> null. */
+/** ISO "2026-10-01", "October 01, 2026", "1 Oct 2026", "3 days ago", "3+ weeks ago", "Today", "Yesterday" -> "2026-10-01"; anything else -> null. */
 export function parsePosted(s: string | null | undefined, now = new Date()): string | null {
   if (!s) return null;
   const t = s.trim();
   const rel = t.match(/^(\d+)\+?\s*(day|week|month)s?\s+ago$/i);
-  if (rel || /^(today|just now|few hours ago|\d+\+?\s*hours?\s+ago)$/i.test(t)) {
+  if (rel || /^(today|yesterday|just now|few hours ago|\d+\+?\s*hours?\s+ago)$/i.test(t)) {
     const days = rel
       ? +rel[1]! * ({ day: 1, week: 7, month: 30 } as Record<string, number>)[rel[2]!.toLowerCase()]!
-      : 0;
+      : /^yesterday$/i.test(t)
+        ? 1
+        : 0;
     return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
   }
   if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
