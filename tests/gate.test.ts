@@ -56,6 +56,10 @@ test('titleProblem', () => {
   assert.match(titleProblem('AVP Engineering')!, /senior/);
   assert.match(titleProblem('Software Engineering Intern')!, /intern/);
   assert.match(titleProblem('Business Analyst')!, /not a software/);
+  assert.equal(titleProblem('Member of Technical Staff'), null);
+  assert.equal(titleProblem('MTS 2, Backend'), null);
+  assert.match(titleProblem('Senior Member of Technical Staff')!, /senior/);
+  assert.match(titleProblem('Staff Software Engineer')!, /senior/);
 });
 
 test('yearsProblem: the strictest requirement must not exceed my experience', () => {

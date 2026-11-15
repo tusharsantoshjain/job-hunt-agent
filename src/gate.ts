@@ -4,10 +4,11 @@ import { companyType, manualPayLpa } from './companies.ts';
 import { getCompany, jobsWithStatus, type CompanyRow, type JobRow } from './db.ts';
 import { cityOf, companyKey, homeCountry } from './names.ts';
 
+// "Member of Technical Staff" (MTS) is an SDE-1/2 title at Salesforce, Oracle, Nutanix and others: not "Staff" level.
 export const TOO_SENIOR =
-  /\b(lead|senior|sr|staff|principal|architect|manager|director|avp|vp|vice president|head|iii|iv)\b|\b(sde|engineer|developer)\s*-?\s*3\b/i;
+  /\b(lead|senior|sr|(?<!technical\s)staff|principal|architect|manager|director|avp|vp|vice president|head|iii|iv)\b|\b(sde|engineer|developer)\s*-?\s*3\b/i;
 export const TOO_JUNIOR = /\b(intern|internship|trainee|apprentice|fresher)\b/i;
-export const ENGINEERING = /\b(engineer|engineering|developer|sde|programmer|swe)\b/i;
+export const ENGINEERING = /\b(engineer|engineering|developer|sde|programmer|swe|technical staff|mts)\b/i;
 
 export function titleProblem(title: string): string | null {
   if (TOO_SENIOR.test(title)) return 'title is senior/lead level';
