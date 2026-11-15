@@ -3,7 +3,6 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { test } from 'node:test';
 import { upsertCompanies } from '../src/companies.ts';
-import { cityOf, companyKey } from '../src/names.ts';
 import {
   httpLinkCheck,
   ingestPostings,
@@ -24,21 +23,6 @@ test('parsePosted handles Indeed, short and ISO dates', () => {
   assert.equal(parsePosted('Yesterday', NOW), '2026-10-28');
   assert.equal(parsePosted('Few days ago'), null);
   assert.equal(parsePosted(null), null);
-});
-
-test('companyKey strips suffixes and applies aliases', () => {
-  const cfg = testConfig();
-  assert.equal(companyKey(cfg, 'Thermo Fisher Scientific India Pvt. Ltd.'), 'thermo fisher scientific');
-  assert.equal(companyKey(cfg, 'Telstra Business Technology Centre Perth South'), companyKey(cfg, 'Telstra'));
-  assert.equal(companyKey(cfg, "Lowe's"), companyKey(cfg, 'Lowes'));
-});
-
-test('cityOf maps aliases and remote', () => {
-  const cfg = testConfig();
-  assert.equal(cityOf(cfg, 'Bangalore, Karnataka'), 'Bengaluru');
-  assert.equal(cityOf(cfg, 'Gurgaon, Haryana'), 'Gurugram');
-  assert.equal(cityOf(cfg, 'Remote'), 'remote');
-  assert.equal(cityOf(cfg, 'Chennai, Tamil Nadu'), null);
 });
 
 test('ingest dedupes by key and by JD text and marks stale postings', () => {

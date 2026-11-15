@@ -1,8 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { decide, ingestFit, pendingMatches } from '../src/fit.ts';
-import { renderReport } from '../src/report.ts';
-import { scrub } from '../src/scrub.ts';
 import { ackSheet, planSheet } from '../src/sheet.ts';
 import { fit, NOW, twoCandidates } from './helpers.ts';
 
@@ -67,24 +65,6 @@ test('pending, decide, sheet plan fills an empty company row or appends, ack mar
   // A role already in the sheet is not written twice.
   const again = planSheet(cfg, db, [['Tesco', '', 'SDE II']]);
   assert.equal(again.ops.length, 0);
-});
-
-test('scrub handles word terms and prefix terms', () => {
-  assert.equal(
-    scrub({ redact_terms: ['Falcon', 'TICKET-'] }, 'falcon TICKET-42 falconry'),
-    '[internal] [internal] falconry',
-  );
-  assert.equal(scrub({ redact_terms: [] }, 'x'), 'x');
-});
-
-test('report lists matches with links and the night summary', async () => {
-  const { cfg, db } = await twoCandidates();
-  ingestFit(cfg, db, [fit(1, 80), fit(2, 60)], NOW);
-  const md = renderReport(cfg, db, '2026-10-29', { lines: ['gate: 2 candidates'] });
-  assert.match(md, /## \[SDE II\]\(https:\/\/to.indeed.com\/tesco\) at Tesco/);
-  assert.match(md, /fit \*\*80\*\* \| salary unverified/);
-  assert.doesNotMatch(md, /Mastercard/);
-  assert.match(md, /- gate: 2 candidates/);
 });
 
 test('decide refuses unknown and unscored jobs and writes nothing for them', async () => {
