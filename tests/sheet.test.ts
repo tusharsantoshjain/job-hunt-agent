@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { decide, ingestFit } from '../src/fit.ts';
+import { ingestFit } from '../src/fit.ts';
 import { ATS_KINDS } from '../src/boards.ts';
 import {
   ackSheet,
@@ -29,15 +29,13 @@ test('plain: scraped text cannot become a Sheet formula', () => {
 test('sheet: a job without a usable link is never written; a search-link placeholder row is filled in place', async () => {
   const { cfg, db } = await twoCandidates();
   ingestFit(cfg, db, [fit(1, 80), fit(2, 88)], NOW);
-  decide(db, 1, 'approve', null, NOW);
-  decide(db, 2, 'approve', null, NOW);
   db.prepare("UPDATE jobs SET url = 'not a link' WHERE id = 2").run();
   const plan = planSheet(cfg, db, [['Tesco', 'GCC / bank', FIND_ROLES, 'Bengaluru', '', '', '', 'To apply']]);
   assert.deepEqual(plan.noLink, [2]);
   assert.deepEqual(plan.jobIds, [1]);
   assert.equal(plan.ops[0]!.range, "'MNC Pipeline'!C5");
   assert.equal(ackSheet(db, plan), 1);
-  assert.equal((db.prepare('SELECT status FROM jobs WHERE id = 2').get() as any).status, 'approved');
+  assert.equal((db.prepare('SELECT status FROM jobs WHERE id = 2').get() as any).status, 'match');
   assert.equal(
     companyJobsUrl(cfg, "Lowe's"),
     "https://www.linkedin.com/jobs/search?keywords=Lowe's%20software%20engineer&location=India&f_E=2%2C3&f_TPR=r2592000",
@@ -87,12 +85,10 @@ test('every job source has its own specific Sheet Source value; "Career page" is
 test('the plan writes the specific Source of each job and lists the values, so the dropdown can be updated first', async () => {
   const { cfg, db } = await twoCandidates();
   ingestFit(cfg, db, [fit(1, 80), fit(2, 88)], NOW);
-  decide(db, 1, 'approve', null, NOW);
-  decide(db, 2, 'approve', null, NOW);
   db.prepare("UPDATE jobs SET source = 'greenhouse' WHERE id = 1").run();
   db.prepare("UPDATE jobs SET source = 'ashby' WHERE id = 2").run(); // a site the code has no name for yet
   const plan = planSheet(cfg, db, [['Tesco', 'GCC / bank', '', 'Bengaluru']]);
   assert.deepEqual(plan.ops.find((o) => o.range.endsWith('!E5'))!.values, [['Greenhouse']]); // filled in place
   assert.equal(plan.ops.find((o) => o.range.includes('!A6:'))!.values[0]![4], 'Ashby'); // new row
-  assert.deepEqual(plan.sources, ['Greenhouse', 'Ashby']);
+  assert.deepEqual(plan.sources, ['Ashby', 'Greenhouse']); // best fit first
 });

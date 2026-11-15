@@ -86,43 +86,11 @@ export function ingestFit(cfg: Config, db: DatabaseSync, results: FitResult[], n
   return rep;
 }
 
-/** Matches waiting for my decision, best first, capped per night. */
+/** Matches not yet written to the Sheet, best first, capped per night. */
 export function pendingMatches(cfg: Config, db: DatabaseSync): (JobRow & { fit: FitResult })[] {
   return (
     db
       .prepare("SELECT * FROM jobs WHERE status = 'match' ORDER BY fit_score DESC, id LIMIT ?")
       .all(cfg.fit.max_matches_per_night) as unknown as JobRow[]
   ).map((j) => ({ ...j, fit: JSON.parse(j.fit_json!) as FitResult }));
-}
-
-export function decide(
-  db: DatabaseSync,
-  jobId: number,
-  verdict: 'approve' | 'reject',
-  reason: string | null,
-  now = new Date(),
-) {
-  const job = getJob(db, jobId);
-  if (!job) throw new Error(`no job ${jobId}`);
-  if (!['match', 'weak', 'approved', 'rejected'].includes(job.status))
-    throw new Error(`job ${jobId} is ${job.status}; only scored jobs can be decided`);
-  // Both writes or neither: a decision must never exist without the status that goes with it.
-  db.exec('BEGIN');
-  try {
-    db.prepare('INSERT INTO decisions (job_id, verdict, reason, decided_at) VALUES (?, ?, ?, ?)').run(
-      jobId,
-      verdict,
-      reason,
-      now.toISOString(),
-    );
-    db.prepare('UPDATE jobs SET status = ?, updated_at = ? WHERE id = ?').run(
-      verdict === 'approve' ? 'approved' : 'rejected',
-      now.toISOString(),
-      jobId,
-    );
-    db.exec('COMMIT');
-  } catch (e) {
-    db.exec('ROLLBACK');
-    throw e;
-  }
 }

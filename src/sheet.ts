@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
-import { getCompany, jobsWithStatus, type JobRow } from './db.ts';
-import type { FitResult } from './fit.ts';
+import { getCompany, type JobRow } from './db.ts';
+import { pendingMatches, type FitResult } from './fit.ts';
 import { companyType, TYPE_TIER } from './companies.ts';
 import { companyKey, homeCountry } from './names.ts';
 import { scrub } from './scrub.ts';
@@ -32,7 +32,13 @@ export interface SheetOp {
   range: string;
   values: string[][];
 }
-/** `sources`: the Source values this plan writes; the review skill adds any missing one to the tab's Source dropdown first. */
+/** Stage of a job the nightly run writes: I move it to "To apply" or delete the row. */
+export const REVIEW_STAGE = 'To review';
+
+/**
+ * `sources` and `stages`: the Source and Stage values this plan writes; the nightly skill adds any missing one to the
+ * tab's dropdown first.
+ */
 export interface SheetPlan {
   spreadsheetId: string;
   valueInputOption: 'USER_ENTERED';
@@ -41,6 +47,7 @@ export interface SheetPlan {
   alreadyThere: number[];
   noLink: number[];
   sources: string[];
+  stages: string[];
 }
 
 const escapeQuotes = (s: string) => s.replace(/"/g, '""');
@@ -67,6 +74,7 @@ function notesFor(cfg: Config, j: JobRow): string {
   const fit = j.fit_json ? (JSON.parse(j.fit_json) as FitResult) : null;
   const flags = JSON.parse(j.flags) as string[];
   const parts = [
+    `Job id ${j.id}.`,
     fit ? `Fit ${j.fit_score}.` : '',
     fit?.gaps.length ? `Gaps: ${fit.gaps.join('; ')}.` : '',
     flags.includes('salary unverified') ? 'Salary unverified.' : '',
@@ -76,9 +84,11 @@ function notesFor(cfg: Config, j: JobRow): string {
 }
 
 /**
- * Plans writes for approved jobs against a snapshot of the tab (rows from first_data_row, columns A..K).
- * A company row with an empty Role, or only the company-wide search link, is filled in place; otherwise a new row goes after the last one.
- * Jobs without a usable URL are left out (noLink) and stay approved, so I can fix them and sync again.
+ * Plans writes for tonight's matches (best first, at most fit.max_matches_per_night) against a snapshot of the tab
+ * (rows from first_data_row, columns A..K), each with Stage "To review".
+ * A company row with an empty Role, or only the company-wide search link, is filled in place; its Stage becomes
+ * "To review" only while it is blank or "To apply" (a placeholder I have not acted on). Otherwise a new row goes after
+ * the last one. Jobs without a usable URL are left out (noLink) and stay matches.
  * Pure apart from reading jobs: the skill applies the ops, then `sheet-ack` marks the jobs synced.
  */
 export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): SheetPlan {
@@ -92,11 +102,12 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
     alreadyThere: [],
     noLink: [],
     sources: [],
+    stages: [],
   };
   const used = new Set<number>();
   const keyOf = (r: string[]) => companyKey(cfg, r[COL.company] ?? '');
   let next = first + rows.length;
-  for (const j of jobsWithStatus(db, 'approved')) {
+  for (const j of pendingMatches(cfg, db)) {
     if (!hasLink(j.url)) {
       plan.noLink.push(j.id);
       continue;
@@ -117,7 +128,10 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
       const old = rows[slot]![COL.notes]?.trim();
       plan.ops.push({ range: `${tab}!C${n}`, values: [[roleCell(j)]] });
       plan.ops.push({ range: `${tab}!E${n}`, values: [[source]] });
-      plan.ops.push({ range: `${tab}!K${n}`, values: [[plain(old ? `${old} ${notes}` : notes)]] });
+      if (['', 'To apply'].includes((rows[slot]![COL.stage] ?? '').trim()))
+        plan.ops.push({ range: `${tab}!H${n}`, values: [[REVIEW_STAGE]] });
+      const sep = old && !/[.!?]$/.test(old) ? '. ' : ' ';
+      plan.ops.push({ range: `${tab}!K${n}`, values: [[plain(old ? `${old}${sep}${notes}` : notes)]] });
     } else {
       const co = getCompany(db, j.company_key);
       const type = co ? companyType(cfg, co) : null;
@@ -133,7 +147,7 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
             source,
             '',
             '',
-            'To apply',
+            REVIEW_STAGE,
             '',
             '',
             plain(notes),
@@ -144,6 +158,7 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
     }
     plan.jobIds.push(j.id);
   }
+  if (plan.jobIds.length) plan.stages.push(REVIEW_STAGE);
   return plan;
 }
 
@@ -170,7 +185,7 @@ export function linkFixOps(cfg: Config, cells: RoleCell[]): SheetOp[] {
 }
 
 export function ackSheet(db: DatabaseSync, plan: Pick<SheetPlan, 'jobIds' | 'alreadyThere'>): number {
-  const upd = db.prepare("UPDATE jobs SET status = 'synced', updated_at = ? WHERE id = ? AND status = 'approved'");
+  const upd = db.prepare("UPDATE jobs SET status = 'synced', updated_at = ? WHERE id = ? AND status = 'match'");
   let n = 0;
   for (const id of [...plan.jobIds, ...plan.alreadyThere]) n += Number(upd.run(new Date().toISOString(), id).changes);
   return n;

@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { loadConfig } from './config.ts';
 import { seedFromSheet, upsertCompanies, type RawCompany } from './companies.ts';
 import { openDb } from './db.ts';
-import { decide, pendingMatches } from './fit.ts';
 import {
   atsStep,
   backupDb,
@@ -19,6 +18,7 @@ import {
   note,
   paths,
   readJsonFile,
+  recentlySynced,
   reportStep,
   statusCounts,
 } from './steps.ts';
@@ -37,10 +37,9 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   fit-ingest                       read data/run/fit-reviewed-*.json
   report                           write data/reports/<day>.md from the day's notes
   note "<text>"                    add a line to the day's notes
-  pending [--json]                 matches waiting for my decision
-  decide <jobId> approve|reject ["reason"]
+  recent [days]                    jobs written to the Sheet in the last N days (default 14), for resume tailoring
   jd <jobId>                       write the job's JD to data/applications/<id>-<company>/job.md for resume tailoring
-  sheet-plan <sheet-rows.json>     plan Sheet writes for approved jobs
+  sheet-plan <sheet-rows.json>     plan Sheet writes for tonight's matches (Stage "To review")
   sheet-ack <plan.json>            mark the planned jobs synced
   sheet-links <role-cells.json>     give every company row without a link the company search link
   status | doctor`;
@@ -95,21 +94,17 @@ async function main(argv: string[]) {
       return print(upsertCompanies(cfg, db, readJsonFile<RawCompany[]>(args[0])));
     case 'gate':
       return print(gateStep(cfg, db));
-    case 'pending': {
-      const matches = pendingMatches(cfg, db);
-      if (args.includes('--json')) return print(matches.map(({ jd_text: _jd, fit_json: _fit, ...job }) => job));
-      return print(
-        matches.map((j) => `${j.id}\t${j.fit_score}\t${j.company}\t${j.title}\t${j.url}`).join('\n') ||
-          'nothing pending',
-      );
-    }
-    case 'decide': {
-      const [id, verdict, ...why] = args;
-      const jobId = Number(id);
-      if (!Number.isInteger(jobId) || jobId <= 0 || (verdict !== 'approve' && verdict !== 'reject'))
-        throw new Error('usage: decide <jobId> approve|reject ["reason"]');
-      decide(db, jobId, verdict, why.join(' ').trim() || null);
-      return print(`job ${id}: ${verdict}d`);
+    case 'recent': {
+      const days = args[0] ? Number(args[0]) : 14;
+      if (!Number.isInteger(days) || days <= 0) throw new Error('usage: recent [days]');
+      const jobs = recentlySynced(db, days) as unknown as {
+        id: number;
+        fit_score: number;
+        company: string;
+        title: string;
+        url: string;
+      }[];
+      return print(jobs.map((j) => `${j.id}\t${j.fit_score}\t${j.company}\t${j.title}\t${j.url}`).join('\n') || 'none');
     }
     case 'sheet-plan': {
       const rows = readJsonFile<string[][]>(args[0]);

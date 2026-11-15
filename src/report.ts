@@ -15,7 +15,7 @@ export function renderReport(cfg: Config, db: DatabaseSync, day: string, run: Ru
   if (!matches.length) out.push('No new matches. Fewer, better.', '');
   else {
     const queued = waiting > matches.length ? ` (${waiting - matches.length} more queued)` : '';
-    out.push(`${matches.length} to review${queued}. Run \`/job-hunt-agent:review\` to approve or reject.`, '');
+    out.push(`${matches.length} for the Sheet${queued}, written to MNC Pipeline with Stage "To review".`, '');
     for (const m of matches) {
       const { dimensions: d, reviewer, gaps } = m.fit;
       const flags = JSON.parse(m.flags) as string[];

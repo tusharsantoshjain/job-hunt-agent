@@ -7,9 +7,8 @@ import { DatabaseSync } from 'node:sqlite';
 // new -> dead (link check: the posting returns 404/410)
 // new -> candidate | filtered (gate)
 // candidate -> match | weak (fit judge)
-// match -> approved | rejected (me) ; approved -> synced (sheet writer)
-export type JobStatus =
-  'new' | 'stale' | 'dead' | 'filtered' | 'candidate' | 'match' | 'weak' | 'approved' | 'rejected' | 'synced';
+// match -> synced (nightly Sheet writer: the row's Stage starts at "To review"; from there the Sheet is mine)
+export type JobStatus = 'new' | 'stale' | 'dead' | 'filtered' | 'candidate' | 'match' | 'weak' | 'synced';
 
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS jobs (
@@ -55,13 +54,6 @@ CREATE TABLE IF NOT EXISTS companies (
   business_model TEXT,
   funding_stage TEXT,
   checked_at TEXT
-);
-CREATE TABLE IF NOT EXISTS decisions (
-  id INTEGER PRIMARY KEY,
-  job_id INTEGER NOT NULL REFERENCES jobs(id),
-  verdict TEXT NOT NULL CHECK (verdict IN ('approve', 'reject')),
-  reason TEXT,
-  decided_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS outcomes (
   id INTEGER PRIMARY KEY,

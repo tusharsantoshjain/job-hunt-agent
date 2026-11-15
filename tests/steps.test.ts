@@ -20,6 +20,7 @@ import {
   markCareers,
   note,
   paths,
+  recentlySynced,
   reportStep,
 } from '../src/steps.ts';
 import { fit, memDb, NOW, posting, testConfig, twoCandidates } from './helpers.ts';
@@ -214,4 +215,15 @@ test('companies-due asks for at most 25 companies a night, stored jobs first', (
   assert.equal(due[0], names[0]);
   assert.ok(!due.includes('Hit Only'));
   assert.match(readFileSync(join(paths(cfg).run, `notes-${buildPlan(cfg, NOW).day}.txt`), 'utf8'), /6 more due/);
+});
+
+test('recentlySynced lists jobs written to the Sheet in the last N days, best first', async () => {
+  const { cfg, db } = await twoCandidates();
+  ingestFit(cfg, db, [fit(1, 80), fit(2, 88)], NOW);
+  db.prepare("UPDATE jobs SET status = 'synced'").run();
+  db.prepare("UPDATE jobs SET updated_at = '2026-09-01T00:00:00Z' WHERE id = 1").run();
+  assert.deepEqual(
+    recentlySynced(db, 14, NOW).map((j: any) => j.id),
+    [2],
+  );
 });

@@ -215,6 +215,14 @@ export function companiesDueStep(cfg: Config, db: DatabaseSync, now = new Date()
   return due.slice(0, COMPANIES_PER_NIGHT);
 }
 
+/** Jobs written to the Sheet in the last `days` days, best first: the list to pick resume tailoring from. */
+export const recentlySynced = (db: DatabaseSync, days: number, now = new Date()) =>
+  db
+    .prepare(
+      "SELECT id, fit_score, company, title, url FROM jobs WHERE status = 'synced' AND updated_at >= ? ORDER BY fit_score DESC, id",
+    )
+    .all(new Date(now.getTime() - days * 86_400_000).toISOString());
+
 export const statusCounts = (db: DatabaseSync) =>
   db.prepare('SELECT status, COUNT(*) n FROM jobs GROUP BY status ORDER BY n DESC').all();
 
