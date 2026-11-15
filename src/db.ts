@@ -75,7 +75,9 @@ CREATE TABLE IF NOT EXISTS outcomes (
 export function openDb(path: string): DatabaseSync {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
-  db.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
+  // TRUNCATE, not WAL: the Cowork shell cannot delete files in the connected folder, and WAL deletes its -wal and -shm
+  // files on close (a fresh WAL database there fails with a disk I/O error). TRUNCATE keeps one journal file and empties it.
+  db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
   return db;
 }
