@@ -1,6 +1,6 @@
 # job-hunt-agent
 
-A Claude Code plugin with a small TypeScript core that runs a job search every night: it finds postings, filters them with plain rules, scores fit with two LLM reviewers, and leaves a short morning report. I approve or reject each match; approved ones land in my Google Sheet. It never applies, signs in or contacts anyone.
+A Claude Code plugin with a small TypeScript core that runs a job search every night: it finds postings, filters them with plain rules, scores fit with two LLM reviewers, leaves a short morning report, and adds the matches to my Google Sheet with Stage "To review". I review them in the Sheet. It never applies, signs in or contacts anyone.
 
 ## Architecture
 
@@ -16,19 +16,19 @@ flowchart TB
     DB[("data/jobs.db")]
     Judge["fit-judge + fit-reviewer<br/>subagents"]
     Report["data/reports/&lt;day&gt;.md"]
+    Sheet["Google Sheet: MNC Pipeline<br/>Stage: To review"]
     Fetch -- "saved verbatim" --> Raw --> Core --> DB
     DB -- "candidates" --> Judge -- "scores" --> DB
     DB --> Report
+    DB -- "matches, jha sheet-plan" --> Sheet
   end
-  subgraph Morning["Morning: skills/review, with me"]
+  subgraph Morning["Morning: with me"]
     direction TB
-    Review["approve or reject each match"]
-    Sheet["Google Sheet: MNC Pipeline"]
-    Tailor["resume-tailor (optional)"]
-    Review -- "approved jobs" --> Sheet
+    Review["I review in the Sheet:<br/>To apply, or delete the row"]
+    Tailor["resume-tailor (optional, skills/review)"]
     Review -. "jha jd" .-> Tailor
   end
-  Report --> Review
+  Sheet --> Review
 ```
 
 ### Components
@@ -41,10 +41,10 @@ flowchart TB
 | Company cache (MNC flag, ratings, salary, refreshed monthly) | code | `src/companies.ts` |
 | Filter gate (MNC, level, years, location, remote work authorization, salary, ratings) | code | `src/gate.ts` |
 | Fit judge + second reviewer | subagents | `agents/fit-judge.md`, `agents/fit-reviewer.md`, `skills/nightly` step 7 |
-| Fit ingest, decisions | code | `src/fit.ts` |
+| Fit ingest | code | `src/fit.ts` |
 | Morning report | code | `src/report.ts` -> `data/reports/<day>.md` |
-| Review and Sheet sync | Claude + code planner | `skills/review`, `src/sheet.ts` |
-| Resume tailoring for approved jobs (optional) | the resume-tailor skill, fed by `jha jd` | `skills/review`, `src/steps.ts` |
+| Sheet sync | Claude + code planner | `skills/nightly` step 9, `src/sheet.ts` |
+| Resume tailoring for jobs in the Sheet (optional) | the resume-tailor skill, fed by `jha jd` | `skills/review`, `src/steps.ts` |
 | Run steps (plan, gate, fit ingest, report) | code | `src/steps.ts` |
 | Career profile from resume and vault | Claude | `skills/profile` -> `config/profile.md` |
 
@@ -58,7 +58,7 @@ Four layers; imports only point down, and there are no import cycles.
 | --- | --- | --- |
 | Entry | `cli.ts` | Reads arguments, calls one step, prints the result. No logic. |
 | Steps | `steps.ts` | One function per `bin/jha` command (plan, hits, ingest, ats, companies-due, gate, fit, report, jd, doctor): reads and writes files, writes the day's notes. |
-| Domain | `indeed.ts`, `ingest.ts`, `gate.ts`, `companies.ts`, `fit.ts`, `sheet.ts`, `report.ts`, `ats.ts` | Indeed result parsing, ingest (plus the dead-link check), filter rules, company facts and types, fit results and decisions, the Sheet write plan, the morning report, the board scripts. Pure logic over the database; no network except the link check. |
+| Domain | `indeed.ts`, `ingest.ts`, `gate.ts`, `companies.ts`, `fit.ts`, `sheet.ts`, `report.ts`, `ats.ts` | Indeed result parsing, ingest (plus the dead-link check), filter rules, company facts and types, fit results, the Sheet write plan, the morning report, the board scripts. Pure logic over the database; no network except the link check. |
 | Foundation | `db.ts`, `config.ts`, `names.ts`, `boards.ts`, `scrub.ts` | SQLite schema and row types, config loading and validation, company and place names, job board types, redaction of employer-internal terms. |
 
 `ats.ts` holds `readBoard`, a function that runs in the browser rather than in Node: `bin/jha ats` sends its source text to the browser with that board's settings.
@@ -76,11 +76,7 @@ stateDiagram-v2
   new --> candidate: gate passes
   candidate --> match: fit at or above min_score
   candidate --> weak: fit below min_score
-  match --> approved: review
-  match --> rejected: review
-  weak --> approved: review
-  weak --> rejected: review
-  approved --> synced: written to the Sheet
+  match --> synced: written to the Sheet as To review
 ```
 
 A job whose company has no cached facts yet stays `new` and is gated on a later night. A candidate the judge did not score stays a candidate and is retried.
@@ -91,11 +87,11 @@ A job whose company has no cached facts yet stays `new` and is gated on a later 
 | --- | --- | --- |
 | `config/config.json`, `config/profile.md`, resume | My settings, career profile and resume | No |
 | `config/config.example.json` | A working example to copy | Yes |
-| `data/jobs.db` | Tables `jobs`, `companies` (cached facts, refreshed monthly), `decisions` (my approve/reject with reason), `outcomes` (reserved) | No |
+| `data/jobs.db` | Tables `jobs`, `companies` (cached facts, refreshed monthly), `outcomes` (reserved) | No |
 | `data/inbox/raw/<day>/` | Connector and browser output, saved verbatim | No |
 | `data/run/` | The night's plan, notes, board scripts, candidate batches and fit results | No |
 | `data/reports/<day>.md` | The morning report | No |
-| `data/applications/<id>-<company>/` | `job.md` and the tailored resume for an approved job | No |
+| `data/applications/<id>-<company>/` | `job.md` and the tailored resume for a job in the Sheet | No |
 
 ### Nightly run: a Cowork scheduled task (22:40 IST)
 v1 used launchd + headless `claude -p`. That failed twice: the first run could not write its files but still reported success, and the 02:17 run had no Indeed connector. Now a Cowork scheduled task, tied to the computer and the connected folder that hold this repo, follows `skills/nightly/SKILL.md`. It has the connectors natively and runs `bin/jha` in the Cowork shell on the Mac. That computer must be awake with the Claude app open at run time. Dates (report names, the day's notes) use `timezone` from the config, because the Cowork shell runs in UTC.
@@ -106,10 +102,11 @@ v1 used launchd + headless `claude -p`. That failed twice: the first run could n
 4. `jha gate` -> fit-judge and fit-reviewer subagents in batches of 5 -> `jha fit-ingest`.
 5. `jha report` -> `data/reports/<day>.md`. Unscored candidates are retried the next run.
 
-### Morning (`/job-hunt-agent:review`)
-Approve or reject each match with an optional reason (stored in `decisions`). Approved jobs are written to the MNC Pipeline tab: a company row with an empty Role is filled in place, otherwise a new row is added. Role links to the posting; Stage starts at "To apply". Source is always the job site's own name (Indeed, Naukri, Wellfound, Greenhouse, Lever, Workday, ...); "Career page" is only for jobs read straight off a company's careers site. A site new to the Sheet is added to the Source dropdown before its first row is written. Only cells in the plan are written, so columns, formulas and dropdowns stay as they are.
+### Sheet (nightly step 9)
+The night's matches (best fit first, at most `fit.max_matches_per_night`) are written to the MNC Pipeline tab with Stage "To review"; I move a row to "To apply" or delete it. A company row with an empty Role, or only the company-wide search link, is filled in place (its Stage becomes "To review" only while it is blank or "To apply"); otherwise a new row is added. Role links to the posting, and Notes start with "Job id N." for tailoring. Source is always the job site's own name (Indeed, Naukri, Wellfound, Greenhouse, Lever, Workday, ...); "Career page" is only for jobs read straight off a company's careers site. A Source or Stage value new to the tab is added to its dropdown before the first row is written. Only cells in the plan are written, so columns, formulas and dropdowns stay as they are.
 
-Then, optionally, a tailored resume per approved job: `jha jd <id>` writes the posting, fit gaps and JD to `data/applications/<id>-<company>/job.md`, and the [resume-tailor](https://claude.com/skills) skill turns your resume plus that file into `.tex` and `.pdf` in the same folder. It never invents numbers or skills, asks about anything it is unsure of, and lists the gaps it could not close. Nothing is sent anywhere.
+### Resume tailoring (`/job-hunt-agent:review`, optional)
+A tailored resume per job in the Sheet: `jha jd <id>` writes the posting, fit gaps and JD to `data/applications/<id>-<company>/job.md`, and the [resume-tailor](https://claude.com/skills) skill turns your resume plus that file into `.tex` and `.pdf` in the same folder. It never invents numbers or skills, asks about anything it is unsure of, and lists the gaps it could not close. Nothing is sent anywhere.
 
 ## Match rules (in `config/config.json`)
 - Company type (`filters.company_types`, now mnc, indian_product and funded_startup). MNC: foreign HQ with 1000+ employees, or an Indian company that is listed with 5000+. Indian product: India HQ product company that is listed, Series D+ or 1000+ people. Funded startup: product company at Series B or later with 100+ people. IT services and seed/Series A startups are filtered, and so is a company whose type is unknown. Facts come from Indeed plus one funding search per company, refreshed monthly. Companies already in my Sheet are in scope by my call, typed by their Tier. `mnc_overrides` wins; it and `salary_2y_lpa` match names the same way as everything else (case, suffixes like Pvt Ltd, and `company_aliases` ignored).
@@ -155,7 +152,7 @@ cp config/config.example.json config/config.json    # then edit
 bin/jha doctor                                       # must print "doctor: clean"
 npm test && npm run typecheck
 ```
-Then in Cowork: connect the folder that contains the repo and create a scheduled task that requires this computer, with the prompt "Run the job-hunt-agent nightly skill" (it reads `skills/nightly/SKILL.md`). Morning review: ask Cowork to "review job matches" (`skills/review`). Claude Code also works: `/plugin marketplace add /path/to/job-hunt-agent`.
+Then in Cowork: connect the folder that contains the repo and create a scheduled task that requires this computer, with the prompt "Run the job-hunt-agent nightly skill" (it reads `skills/nightly/SKILL.md`). Resume tailoring: ask Cowork to "tailor my resume" (`skills/review`). Claude Code also works: `/plugin marketplace add /path/to/job-hunt-agent`.
 
 ## Commands
 `bin/jha help` lists them.
@@ -167,7 +164,7 @@ Then in Cowork: connect the folder that contains the repo and create a scheduled
 
 ## Roadmap
 - v1 (now): scouts, ingest, company cache, gate, fit judge, Sheet writer, morning report, Cowork scheduled task.
-- v2: past decisions as examples for the fit judge, Gmail inbox watcher proposing stage updates. (Company job boards and resume tailoring for approved matches are in.)
+- v2: Gmail inbox watcher proposing stage updates. (Company job boards and resume tailoring are in.)
 - v3: weekly outcome analyst, interview-prep trigger on invites.
 Move on only once v1's matches are good.
 
