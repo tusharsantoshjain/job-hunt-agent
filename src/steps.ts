@@ -46,9 +46,16 @@ export const paths = (cfg: Config) => ({
 /** The run's calendar day (YYYY-MM-DD) in the configured timezone. */
 const runDay = (cfg: Pick<Config, 'timezone'>, now: Date) =>
   new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone }).format(now);
-const notesFile = (cfg: Config, now: Date) => join(paths(cfg).run, `notes-${runDay(cfg, now)}.txt`);
 const readJsonOr = <T>(file: string, fallback: T): T =>
   existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as T) : fallback;
+const NIGHT_MS = 12 * 3_600_000;
+/** The night's day: the plan's, while that plan is under 12 hours old, so a run that goes past midnight keeps one day. */
+function nightDay(cfg: Config, now: Date): string {
+  const plan = readJsonOr<{ day?: string; planned_at?: string }>(join(paths(cfg).run, 'plan.json'), {});
+  const age = now.getTime() - Date.parse(plan.planned_at ?? '');
+  return plan.day && age >= 0 && age < NIGHT_MS ? plan.day : runDay(cfg, now);
+}
+const notesFile = (cfg: Config, now: Date) => join(paths(cfg).run, `notes-${nightDay(cfg, now)}.txt`);
 
 /** Reads a JSON file the caller insists on; a missing file is an error, not an empty value. */
 export function readJsonFile<T>(file: string | undefined): T {
@@ -103,6 +110,7 @@ export function buildPlan(cfg: Config, now: Date) {
   );
   const plan = {
     day: runDay(cfg, now),
+    planned_at: now.toISOString(),
     my_years: myYears(cfg, now),
     searches,
     web,
@@ -110,7 +118,6 @@ export function buildPlan(cfg: Config, now: Date) {
     max_age_days: cfg.filters.max_age_days,
   };
   writeFileSync(join(paths(cfg).run, 'plan.json'), JSON.stringify(plan, null, 2));
-  writeFileSync(notesFile(cfg, now), '');
   // Moved, not deleted: the Cowork shell on the Mac may not delete files in the connected folder.
   const old = join(paths(cfg).run, 'old', now.toISOString().replace(/[:.]/g, '-'));
   for (const f of readdirSync(paths(cfg).run)) {
@@ -291,8 +298,9 @@ export function reportStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   const f = notesFile(cfg, now);
   const lines = existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
   if (profileStale(cfg)) lines.push('career profile is older than your vault notes: run the profile skill');
-  const report = renderReport(cfg, db, runDay(cfg, now), { lines });
-  const file = join(paths(cfg).reports, `${runDay(cfg, now)}.md`);
+  const day = nightDay(cfg, now);
+  const report = renderReport(cfg, db, day, { lines });
+  const file = join(paths(cfg).reports, `${day}.md`);
   writeFileSync(file, report);
   appendFileSync(paths(cfg).log, `${now.toISOString()} run\n${lines.map((l) => `  ${l}`).join('\n')}\n`);
   return { file, report };

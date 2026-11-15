@@ -25,7 +25,7 @@ import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type R
 
 const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
 
-  plan                             write data/run/plan.json, start the day's notes
+  plan                             write data/run/plan.json; notes and the report use its day until morning
   hits <dir> [--final]             parse saved Indeed results (search-*.json|md) and browser hits (web-*.json), prefilter; prints what needs details
   ingest <dir | postings.json>     dir: saved Indeed details (details-*.md|json); file: a JSON postings array
   careers-done <company> ...       record careers pages checked tonight

@@ -43,6 +43,22 @@ test('buildPlan rotates careers pages, oldest first, only after markCareers', ()
   assert.deepEqual(buildPlan(cfg, NOW).careers.map((c) => c.company)[0], 'C');
 });
 
+test('a run that goes past midnight keeps the plan day for its notes and report', async () => {
+  const { cfg, db } = await twoCandidates();
+  const evening = new Date('2026-10-29T17:10:00Z'); // 22:40 in Kolkata
+  const afterMidnight = new Date('2026-10-29T19:00:00Z'); // 00:30 the next day
+  buildPlan(cfg, evening);
+  note(cfg, 'scout: before midnight', evening);
+  note(cfg, 'gate: after midnight', afterMidnight);
+  note(cfg, 'plan again: keeps the earlier lines', evening);
+  buildPlan(cfg, evening);
+  const r = reportStep(cfg, db, afterMidnight);
+  assert.ok(r.file.endsWith('2026-10-29.md'));
+  assert.match(r.report, /before midnight[\s\S]*after midnight/);
+  // Next evening the old plan no longer decides the day.
+  assert.ok(reportStep(cfg, db, new Date('2026-10-30T17:10:00Z')).file.endsWith('2026-10-30.md'));
+});
+
 test('run steps: plan, gate, fit, report', async () => {
   const { cfg, db } = await twoCandidates();
   db.exec("UPDATE jobs SET status = 'new'");
