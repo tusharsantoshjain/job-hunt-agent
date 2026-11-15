@@ -3,9 +3,11 @@ import { copyFileSync, existsSync, mkdirSync, readFileSync, utimesSync, writeFil
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { REPO } from '../src/config.ts';
+import { openDb } from '../src/db.ts';
 import { ingestFit } from '../src/fit.ts';
 import {
   atsStep,
+  backupDb,
   buildPlan,
   companiesDueStep,
   doctorIssues,
@@ -180,4 +182,14 @@ test('doctor reports a missing profile, then a profile older than the vault note
   writeFileSync(join(notes, 'new-win.md'), 'shipped it');
   utimesSync(cfg.profile_path, new Date('2026-01-01'), new Date('2026-01-01'));
   assert.deepEqual(doctorIssues(cfg), ['career profile is older than vault notes']);
+});
+
+test('backupDb copies the database once a day', async () => {
+  const { cfg, db } = await twoCandidates();
+  const file = backupDb(cfg, db, '2026-10-29');
+  assert.ok(file.endsWith('backups/jobs-2026-10-29.db'));
+  db.exec('DELETE FROM jobs');
+  assert.equal(backupDb(cfg, db, '2026-10-29'), file); // the first copy of the day stays
+  const copy = openDb(file);
+  assert.equal((copy.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n, 2);
 });

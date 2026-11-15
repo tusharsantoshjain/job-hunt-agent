@@ -6,6 +6,7 @@ import { openDb } from './db.ts';
 import { decide, pendingMatches } from './fit.ts';
 import {
   atsStep,
+  backupDb,
   buildPlan,
   companiesDueStep,
   doctorIssues,
@@ -25,7 +26,7 @@ import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type R
 
 const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
 
-  plan                             write data/run/plan.json; notes and the report use its day until morning
+  plan                             write data/run/plan.json and back up jobs.db; notes and the report use the plan's day until morning
   hits <dir> [--final]             parse saved Indeed results (search-*.json|md) and browser hits (web-*.json), prefilter; prints what needs details
   ingest <dir | postings.json>     dir: saved Indeed details (details-*.md|json); file: a JSON postings array
   careers-done <company> ...       record careers pages checked tonight
@@ -57,6 +58,7 @@ async function main(argv: string[]) {
       const plan = buildPlan(cfg, new Date());
       return print({
         day: plan.day,
+        backup: backupDb(cfg, db, plan.day),
         searches: plan.searches.length,
         careers: plan.careers,
         planFile: join(paths(cfg).run, 'plan.json'),

@@ -41,6 +41,7 @@ export const paths = (cfg: Config) => ({
   log: join(cfg.data_dir, 'logs', 'nightly.log'),
   careers: join(cfg.data_dir, 'careers-checked.json'),
   applications: join(cfg.data_dir, 'applications'),
+  backups: join(cfg.data_dir, 'backups'),
 });
 
 /** The run's calendar day (YYYY-MM-DD) in the configured timezone. */
@@ -126,6 +127,17 @@ export function buildPlan(cfg: Config, now: Date) {
     renameSync(join(paths(cfg).run, f), join(old, f));
   }
   return plan;
+}
+
+/**
+ * Copies the database to data/backups/jobs-<day>.db before the night changes it; once a day, an existing copy is kept.
+ * Old copies are not pruned (the Cowork shell cannot delete files); each is a few hundred KB.
+ */
+export function backupDb(cfg: Config, db: DatabaseSync, day: string): string {
+  mkdirSync(paths(cfg).backups, { recursive: true });
+  const file = join(paths(cfg).backups, `jobs-${day}.db`);
+  if (!existsSync(file)) db.prepare('VACUUM INTO ?').run(file);
+  return file;
 }
 
 export function markCareers(cfg: Config, companies: string[], now = new Date()) {
