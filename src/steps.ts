@@ -8,12 +8,14 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import { atsPlan } from './ats.ts';
-import { myYears, type Config } from './config.ts';
+import { DAY_MS, myYears, type Config } from './config.ts';
 import { companiesDue } from './companies.ts';
-import { getJob, jobsWithStatus } from './db.ts';
+import { getJob, jobsWithStatus, type JobRow, type JobStatus } from './db.ts';
+import { profileStale } from './doctor.ts';
+import { ensureDirs, filesIn, nightDay, note, notesFile, paths, readJsonFile, readJsonOr, runDay } from './files.ts';
 import { candidatesFor, ingestFit, type FitResult } from './fit.ts';
 import { runGate } from './gate.ts';
 import {
@@ -28,83 +30,32 @@ import {
 import { parseIndeedDetails, parseIndeedSearch } from './indeed.ts';
 import { normalizeText } from './names.ts';
 import { renderReport } from './report.ts';
-import { scrub } from './scrub.ts';
 
 // The nightly run is a Cowork scheduled task (skills/nightly): it calls the connectors itself and runs
 // these steps through bin/jha. Each step appends one line to the day's notes; `report` renders them.
 
-export const paths = (cfg: Config) => ({
-  db: join(cfg.data_dir, 'jobs.db'),
-  inbox: join(cfg.data_dir, 'inbox'),
-  run: join(cfg.data_dir, 'run'),
-  reports: join(cfg.data_dir, 'reports'),
-  log: join(cfg.data_dir, 'logs', 'nightly.log'),
-  careers: join(cfg.data_dir, 'careers-checked.json'),
-  applications: join(cfg.data_dir, 'applications'),
-  backups: join(cfg.data_dir, 'backups'),
-});
-
-/** The run's calendar day (YYYY-MM-DD) in the configured timezone. */
-const runDay = (cfg: Pick<Config, 'timezone'>, now: Date) =>
-  new Intl.DateTimeFormat('en-CA', { timeZone: cfg.timezone }).format(now);
-const readJsonOr = <T>(file: string, fallback: T): T =>
-  existsSync(file) ? (JSON.parse(readFileSync(file, 'utf8')) as T) : fallback;
-const NIGHT_MS = 12 * 3_600_000;
-/** The night's day: the plan's, while that plan is under 12 hours old, so a run that goes past midnight keeps one day. */
-function nightDay(cfg: Config, now: Date): string {
-  const plan = readJsonOr<{ day?: string; planned_at?: string }>(join(paths(cfg).run, 'plan.json'), {});
-  const age = now.getTime() - Date.parse(plan.planned_at ?? '');
-  return plan.day && age >= 0 && age < NIGHT_MS ? plan.day : runDay(cfg, now);
-}
-const notesFile = (cfg: Config, now: Date) => join(paths(cfg).run, `notes-${nightDay(cfg, now)}.txt`);
-
-/** Reads a JSON file the caller insists on; a missing file is an error, not an empty value. */
-export function readJsonFile<T>(file: string | undefined): T {
-  if (!file || !existsSync(file)) throw new Error(`file not found: ${file ?? '(none)'}`);
-  return JSON.parse(readFileSync(file, 'utf8')) as T;
-}
-
-/** Files in a folder whose names match, sorted, as full paths. */
-function filesIn(dir: string | undefined, pattern: RegExp): string[] {
-  if (!dir || !existsSync(dir)) throw new Error(`folder not found: ${dir ?? '(none)'}`);
-  return readdirSync(dir)
-    .filter((f) => pattern.test(f))
-    .sort()
-    .map((f) => join(dir, f));
-}
-
-function ensureDirs(cfg: Config) {
-  const p = paths(cfg);
-  for (const dir of [p.inbox, p.run, p.reports, dirname(p.log)]) mkdirSync(dir, { recursive: true });
-}
-
-export function note(cfg: Config, line: string, now = new Date()) {
-  ensureDirs(cfg);
-  appendFileSync(notesFile(cfg, now), `${scrub(cfg, line.replace(/\s+/g, ' ').trim())}\n`);
-}
-
 /** Tonight's search list. Careers pages rotate oldest-checked first; `markCareers` records them once fetched. */
 export function buildPlan(cfg: Config, now: Date) {
   ensureDirs(cfg);
-  const s = cfg.search;
-  const searches = s.queries.flatMap((q) => [
-    ...s.cities.map((c) => ({ search: q, location: c, country_code: s.country })),
-    ...(s.include_remote ? [{ search: q, location: 'remote', country_code: s.country }] : []),
+  const search = cfg.search;
+  const searches = search.queries.flatMap((query) => [
+    ...search.cities.map((city) => ({ search: query, location: city, country_code: search.country })),
+    ...(search.include_remote ? [{ search: query, location: 'remote', country_code: search.country }] : []),
   ]);
   const checked = readJsonOr<Record<string, string>>(paths(cfg).careers, {});
-  const careers = Object.entries(s.careers_pages)
-    .sort(([a], [b]) => (checked[a] ?? '').localeCompare(checked[b] ?? ''))
-    .slice(0, s.careers_pages_per_night)
+  const careers = Object.entries(search.careers_pages)
+    .sort(([companyA], [companyB]) => (checked[companyA] ?? '').localeCompare(checked[companyB] ?? ''))
+    .slice(0, search.careers_pages_per_night)
     .map(([company, url]) => ({ company, url }));
   // Browser sources (Naukri, LinkedIn, Instahyre): one search page per term and city.
   const years = Math.floor(myYears(cfg, now));
-  const web = (cfg.web ?? []).flatMap((w) =>
-    w.terms.flatMap((t) =>
-      s.cities.map((c) => ({
-        source: w.source,
-        url: w.url
-          .replaceAll('{q}', encodeURIComponent(t))
-          .replaceAll('{city}', encodeURIComponent(w.cities?.[c] ?? c))
+  const web = (cfg.web ?? []).flatMap((site) =>
+    site.terms.flatMap((term) =>
+      search.cities.map((city) => ({
+        source: site.source,
+        url: site.url
+          .replaceAll('{q}', encodeURIComponent(term))
+          .replaceAll('{city}', encodeURIComponent(site.cities?.[city] ?? city))
           .replaceAll('{years}', String(years)),
       })),
     ),
@@ -118,13 +69,14 @@ export function buildPlan(cfg: Config, now: Date) {
     careers,
     max_age_days: cfg.filters.max_age_days,
   };
-  writeFileSync(join(paths(cfg).run, 'plan.json'), JSON.stringify(plan, null, 2));
+  const runDir = paths(cfg).run;
+  writeFileSync(join(runDir, 'plan.json'), JSON.stringify(plan, null, 2));
   // Moved, not deleted: the Cowork shell on the Mac may not delete files in the connected folder.
-  const old = join(paths(cfg).run, 'old', now.toISOString().replace(/[:.]/g, '-'));
-  for (const f of readdirSync(paths(cfg).run)) {
-    if (!/^(fit-(judged|reviewed)-.*|batch-.*|hits-keep)\.json$/.test(f)) continue;
-    mkdirSync(old, { recursive: true });
-    renameSync(join(paths(cfg).run, f), join(old, f));
+  const archive = join(runDir, 'old', now.toISOString().replace(/[:.]/g, '-'));
+  for (const name of readdirSync(runDir)) {
+    if (!/^(fit-(judged|reviewed)-.*|batch-.*|hits-keep)\.json$/.test(name)) continue;
+    mkdirSync(archive, { recursive: true });
+    renameSync(join(runDir, name), join(archive, name));
   }
   return plan;
 }
@@ -142,7 +94,7 @@ export function backupDb(cfg: Config, db: DatabaseSync, day: string): string {
 
 export function markCareers(cfg: Config, companies: string[], now = new Date()) {
   const checked = readJsonOr<Record<string, string>>(paths(cfg).careers, {});
-  for (const c of companies) checked[c] = now.toISOString();
+  for (const company of companies) checked[company] = now.toISOString();
   writeFileSync(paths(cfg).careers, JSON.stringify(checked, null, 2));
 }
 
@@ -152,8 +104,8 @@ export function hitsStep(cfg: Config, db: DatabaseSync, dir: string | undefined,
   const searchFiles = filesIn(dir, /^search-.*\.(json|md)$/);
   const webFiles = filesIn(dir, /^web-.*\.json$/);
   const hits = [
-    ...searchFiles.flatMap((f) => parseIndeedSearch(readFileSync(f, 'utf8'))),
-    ...webFiles.flatMap((f) => readJsonFile<Hit[]>(f)),
+    ...searchFiles.flatMap((file) => parseIndeedSearch(readFileSync(file, 'utf8'))),
+    ...webFiles.flatMap((file) => readJsonFile<Hit[]>(file)),
   ];
   const { keep, skipped } = prefilter(cfg, db, hits);
   writeFileSync(join(paths(cfg).run, 'hits-keep.json'), JSON.stringify(keep, null, 2));
@@ -176,23 +128,23 @@ export async function ingestStep(
   let unparsed = 0;
   if (source && existsSync(source) && statSync(source).isDirectory()) {
     postings = [];
-    for (const f of filesIn(source, /^details-.*\.(json|md)$/)) {
-      const posting = parseIndeedDetails(readFileSync(f, 'utf8'));
+    for (const file of filesIn(source, /^details-.*\.(json|md)$/)) {
+      const posting = parseIndeedDetails(readFileSync(file, 'utf8'));
       if (posting) postings.push(posting);
       else unparsed++;
     }
   } else postings = readJsonFile<RawPosting[]>(source);
-  const r = ingestPostings(cfg, db, postings);
+  const report = ingestPostings(cfg, db, postings);
   const dead = await markDeadLinks(db, linkCheck);
   const counts = [
-    `${r.added} new`,
-    `${r.duplicate} duplicate`,
-    `${r.stale} stale`,
+    `${report.added} new`,
+    `${report.duplicate} duplicate`,
+    `${report.stale} stale`,
     `${dead} dead`,
-    `${r.invalid + unparsed} unreadable`,
+    `${report.invalid + unparsed} unreadable`,
   ];
   note(cfg, `ingest ${source?.split('/').at(-1)}: ${counts.join(', ')}`);
-  return { ...r, dead, unparsed };
+  return { ...report, dead, unparsed };
 }
 
 // Each company is one connector call (plus searches) in the night's context; past this many the run can run out of room.
@@ -204,44 +156,34 @@ const COMPANIES_PER_NIGHT = 25;
  */
 export function companiesDueStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   const kept = readJsonOr<{ company: string }[]>(join(paths(cfg).run, 'hits-keep.json'), []);
-  const due = companiesDue(
-    cfg,
-    db,
-    [...jobsWithStatus(db, 'new').map((j) => j.company), ...kept.map((h) => h.company)],
-    now,
-  );
+  const names = [...jobsWithStatus(db, 'new').map((job) => job.company), ...kept.map((hit) => hit.company)];
+  const due = companiesDue(cfg, db, names, now);
   if (due.length > COMPANIES_PER_NIGHT)
     note(cfg, `companies: ${due.length - COMPANIES_PER_NIGHT} more due, checked next night`, now);
   return due.slice(0, COMPANIES_PER_NIGHT);
 }
 
+export type SyncedJob = Pick<JobRow, 'id' | 'fit_score' | 'company' | 'title' | 'url'>;
+
 /** Jobs written to the Sheet in the last `days` days, best first: the list to pick resume tailoring from. */
-export const recentlySynced = (db: DatabaseSync, days: number, now = new Date()) =>
+export const recentlySynced = (db: DatabaseSync, days: number, now = new Date()): SyncedJob[] =>
   db
     .prepare(
       "SELECT id, fit_score, company, title, url FROM jobs WHERE status = 'synced' AND updated_at >= ? ORDER BY fit_score DESC, id",
     )
-    .all(new Date(now.getTime() - days * 86_400_000).toISOString());
+    .all(new Date(now.getTime() - days * DAY_MS).toISOString()) as unknown as SyncedJob[];
 
 export const statusCounts = (db: DatabaseSync) =>
-  db.prepare('SELECT status, COUNT(*) n FROM jobs GROUP BY status ORDER BY n DESC').all();
-
-/** Setup problems that would make a run fail or mislead; empty when ready. */
-export function doctorIssues(cfg: Config): string[] {
-  const issues = [
-    !existsSync(cfg.profile_path) && `missing ${cfg.profile_path}: run /job-hunt-agent:profile`,
-    existsSync(cfg.profile_path) && profileStale(cfg) && 'career profile is older than vault notes',
-    cfg.sheet.spreadsheet_id === 'your-sheet-id' && 'sheet.spreadsheet_id is still the example value',
-    Number(process.versions.node.split('.')[0]) < 22 && `node ${process.versions.node} is too old (need 22.18+)`,
-  ];
-  return issues.filter((i): i is string => typeof i === 'string');
-}
+  db.prepare('SELECT status, COUNT(*) AS count FROM jobs GROUP BY status ORDER BY count DESC').all() as unknown as {
+    status: JobStatus;
+    count: number;
+  }[];
 
 /** Writes one browser script per company job board to data/run/ats-NN.js; the nightly skill runs each on its page. */
 export function atsStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   ensureDirs(cfg);
-  return atsPlan(cfg, db, now).map(({ script, ...board }, i) => {
-    const scriptFile = join(paths(cfg).run, `ats-${String(i + 1).padStart(2, '0')}.js`);
+  return atsPlan(cfg, db, now).map(({ script, ...board }, index) => {
+    const scriptFile = join(paths(cfg).run, `ats-${String(index + 1).padStart(2, '0')}.js`);
     writeFileSync(scriptFile, script);
     return { ...board, scriptFile };
   });
@@ -276,66 +218,52 @@ export function jdStep(cfg: Config, db: DatabaseSync, jobId: number) {
 /** Gate over new jobs, then write candidates.json for the judge. */
 export function gateStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   ensureDirs(cfg);
-  const g = runGate(cfg, db, now);
-  const filtered = Object.entries(g.filtered)
-    .sort((a, b) => b[1] - a[1])
-    .map(([k, n]) => `${n} ${k}`)
+  const gate = runGate(cfg, db, now);
+  const filtered = Object.entries(gate.filtered)
+    .sort(([, countA], [, countB]) => countB - countA)
+    .map(([reason, count]) => `${count} ${reason}`)
     .join('; ');
-  const summary = [`gate: ${g.candidates} candidates`];
-  if (g.waiting) summary.push(`${g.waiting} waiting for company data`);
+  const summary = [`gate: ${gate.candidates} candidates`];
+  if (gate.waiting) summary.push(`${gate.waiting} waiting for company data`);
   note(cfg, summary.join(', ') + (filtered ? `; filtered: ${filtered}` : ''), now);
-  const cands = candidatesFor(cfg, db);
-  writeFileSync(join(paths(cfg).run, 'candidates.json'), JSON.stringify(cands, null, 2));
-  return { ...g, candidatesFile: join(paths(cfg).run, 'candidates.json'), toJudge: cands.length };
+  const candidates = candidatesFor(cfg, db);
+  const candidatesFile = join(paths(cfg).run, 'candidates.json');
+  writeFileSync(candidatesFile, JSON.stringify(candidates, null, 2));
+  return { ...gate, candidatesFile, toJudge: candidates.length };
 }
 
 /** Reads every data/run/fit-reviewed-*.json written by the judge step. */
 export function fitStep(cfg: Config, db: DatabaseSync, now = new Date()) {
-  const run = paths(cfg).run;
+  const runDir = paths(cfg).run;
   const results: FitResult[] = [];
-  const bad: string[] = [];
-  for (const f of readdirSync(run).filter((x) => /^fit-reviewed-.*\.json$/.test(x))) {
+  const unreadable: string[] = [];
+  for (const name of readdirSync(runDir).filter((file) => /^fit-reviewed-.*\.json$/.test(file))) {
     try {
-      results.push(...(JSON.parse(readFileSync(join(run, f), 'utf8')) as FitResult[]));
-    } catch (e) {
-      bad.push(`${f}: ${(e as Error).message}`);
+      results.push(...(JSON.parse(readFileSync(join(runDir, name), 'utf8')) as FitResult[]));
+    } catch (error) {
+      unreadable.push(`${name}: ${(error as Error).message}`);
     }
   }
-  const r = ingestFit(cfg, db, results, now);
-  const left = candidatesFor(cfg, db).length;
-  const summary = [`fit: ${r.match} matches`, `${r.weak} weak`];
-  if (r.rejected.length) summary.push(`${r.rejected.length} results rejected (${r.rejected.slice(0, 3).join(', ')})`);
-  if (bad.length) summary.push(`unreadable: ${bad.join('; ')}`);
-  const unscored = left ? `; ${left} candidate(s) not scored, retried next run` : '';
-  note(cfg, summary.join(', ') + unscored, now);
-  return { ...r, unreadable: bad, unscored: left };
-}
-
-/** Newest note in the configured vault folders vs the profile: mtimes only, the vault is not read. */
-function profileStale(cfg: Config): boolean {
-  if (!existsSync(cfg.profile_path)) return true;
-  const prof = statSync(cfg.profile_path).mtimeMs;
-  const newer = (dir: string): boolean => {
-    if (!existsSync(dir)) return false;
-    for (const e of readdirSync(dir, { withFileTypes: true })) {
-      if (e.name.startsWith('.')) continue;
-      const p = join(dir, e.name);
-      if (e.isDirectory() ? newer(p) : e.name.endsWith('.md') && statSync(p).mtimeMs > prof) return true;
-    }
-    return false;
-  };
-  return cfg.vault.folders.some((f) => newer(join(cfg.vault.root, f)));
+  const report = ingestFit(cfg, db, results, now);
+  const unscored = candidatesFor(cfg, db).length;
+  const summary = [`fit: ${report.match} matches`, `${report.weak} weak`];
+  if (report.rejected.length)
+    summary.push(`${report.rejected.length} results rejected (${report.rejected.slice(0, 3).join(', ')})`);
+  if (unreadable.length) summary.push(`unreadable: ${unreadable.join('; ')}`);
+  const unscoredNote = unscored ? `; ${unscored} candidate(s) not scored, retried next run` : '';
+  note(cfg, summary.join(', ') + unscoredNote, now);
+  return { ...report, unreadable, unscored };
 }
 
 export function reportStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   ensureDirs(cfg);
-  const f = notesFile(cfg, now);
-  const lines = existsSync(f) ? readFileSync(f, 'utf8').split('\n').filter(Boolean) : [];
+  const notes = notesFile(cfg, now);
+  const lines = existsSync(notes) ? readFileSync(notes, 'utf8').split('\n').filter(Boolean) : [];
   if (profileStale(cfg)) lines.push('career profile is older than your vault notes: run the profile skill');
   const day = nightDay(cfg, now);
   const report = renderReport(cfg, db, day, { lines });
   const file = join(paths(cfg).reports, `${day}.md`);
   writeFileSync(file, report);
-  appendFileSync(paths(cfg).log, `${now.toISOString()} run\n${lines.map((l) => `  ${l}`).join('\n')}\n`);
+  appendFileSync(paths(cfg).log, `${now.toISOString()} run\n${lines.map((line) => `  ${line}`).join('\n')}\n`);
   return { file, report };
 }

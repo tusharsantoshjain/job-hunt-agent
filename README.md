@@ -113,7 +113,7 @@ A tailored resume per job in the Sheet: `jha jd <id>` writes the posting, fit ga
 - Pay: 12 LPA or more at 2 to 3 years. Order of evidence: my own note in `salary_2y_lpa`, then the posted salary, then the Indeed India average for Software Engineer. That average covers all levels, so it can only rule a company out; above the floor the job is marked "salary unverified".
 - Indeed rating 3.8+ overall and 3.5+ work-life balance. No ratings means filtered (`require_ratings`).
 - Level: titles with Lead, Senior, Sr, Staff, Principal, AVP, III and similar are skipped. The strictest required years (JD, or the card on Naukri) must not exceed my experience; asks marked preferred / nice to have, or under such a heading, are ignored. Experience is computed from `filters.experience_since` to the nearest half year, so it grows on its own. 0-1 year SDE-1 roles are flagged, not dropped.
-- Remote roles must not need US (or other non-India) work authorization, and "US, Remote" or "Switzerland, Remote" (remote within another country) is filtered. "Remote" alone, or with your country or one of your cities, passes.
+- Remote roles must not need work authorization in another country (US, UK, Canada, Europe), and "US, Remote" or "Switzerland, Remote" (remote within another country) is filtered. "Remote" alone, or with your country or one of your cities, passes.
 - Big tech excluded for now (`exclude_companies`). Up to 10 matches a night at fit 70+.
 
 ## Company job boards

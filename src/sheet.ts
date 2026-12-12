@@ -6,7 +6,7 @@ import { companyType, TYPE_TIER } from './companies.ts';
 import { companyKey, homeCountry } from './names.ts';
 import { scrub } from './scrub.ts';
 
-// Columns of the "MNC Pipeline" tab, A..K. Stage and Source values must exist in the tab's dropdowns.
+// Columns of the pipeline tab (sheet.tab), A..K. Stage and Source values must exist in the tab's dropdowns.
 const COL = { company: 0, tier: 1, role: 2, location: 3, source: 4, stage: 7, notes: 10 } as const;
 /**
  * Sheet Source value for each job source: always the site's own name. "Career page" is only for jobs read straight off a
@@ -52,13 +52,13 @@ export interface SheetPlan {
   stages: string[];
 }
 
-const escapeQuotes = (s: string) => s.replace(/"/g, '""');
+const escapeQuotes = (text: string) => text.replace(/"/g, '""');
 const hyperlink = (url: string, label: string) => `=HYPERLINK("${escapeQuotes(url)}","${escapeQuotes(label)}")`;
 /** The tab name as a range prefix, quoted for Sheets. */
 const quotedTab = (cfg: Config) => `'${cfg.sheet.tab.replace(/'/g, "''")}'`;
 /** Scraped text goes in with USER_ENTERED; a leading = + - @ would run as a formula, so it is written as plain text. */
-export const plain = (s: string) => (/^[=+\-@]/.test(s) ? `'${s}` : s);
-export const roleCell = (j: Pick<JobRow, 'url' | 'title'>) => hyperlink(j.url, j.title);
+export const plain = (text: string) => (/^[=+\-@]/.test(text) ? `'${text}` : text);
+export const roleCell = (job: Pick<JobRow, 'url' | 'title'>) => hyperlink(job.url, job.title);
 /** Every Role cell must link somewhere I can apply; a job without a usable URL never reaches the Sheet. */
 const hasLink = (url: string | null | undefined) => /^https?:\/\/\S+$/.test(url ?? '');
 /** Label of the company-wide search link put in Role cells that have no specific posting yet. */
@@ -67,20 +67,20 @@ export const FIND_ROLES = 'Find open roles (LinkedIn)';
 export const companyJobsUrl = (cfg: Pick<Config, 'search'>, company: string) =>
   `https://www.linkedin.com/jobs/search?keywords=${encodeURIComponent(`${company} software engineer`)}&location=${encodeURIComponent(homeCountry(cfg))}&f_E=2%2C3&f_TPR=r2592000`;
 /** A Role cell is free for a new job when it is empty or holds only the company-wide search link. */
-const openSlot = (r: string[]) => {
-  const role = (r[COL.role] ?? '').trim();
+const openSlot = (row: string[]) => {
+  const role = (row[COL.role] ?? '').trim();
   return !role || role === FIND_ROLES;
 };
 
-function notesFor(cfg: Config, j: JobRow): string {
-  const fit = j.fit_json ? (JSON.parse(j.fit_json) as FitResult) : null;
-  const flags = JSON.parse(j.flags) as string[];
+function notesFor(cfg: Config, job: JobRow): string {
+  const fit = job.fit_json ? (JSON.parse(job.fit_json) as FitResult) : null;
+  const flags = JSON.parse(job.flags) as string[];
   const parts = [
-    `Job id ${j.id}.`,
-    fit ? `Fit ${j.fit_score}.` : '',
+    `Job id ${job.id}.`,
+    fit ? `Fit ${job.fit_score}.` : '',
     fit?.gaps.length ? `Gaps: ${fit.gaps.join('; ')}.` : '',
     flags.includes('salary unverified') ? 'Salary unverified.' : '',
-    j.posted_at ? `Posted ${j.posted_at}.` : '',
+    job.posted_at ? `Posted ${job.posted_at}.` : '',
   ];
   return scrub(cfg, parts.filter(Boolean).join(' '));
 }
@@ -95,7 +95,7 @@ function notesFor(cfg: Config, j: JobRow): string {
  */
 export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): SheetPlan {
   const tab = quotedTab(cfg);
-  const first = cfg.sheet.first_data_row;
+  const firstRow = cfg.sheet.first_data_row;
   const plan: SheetPlan = {
     spreadsheetId: cfg.sheet.spreadsheet_id,
     valueInputOption: 'USER_ENTERED',
@@ -106,46 +106,47 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
     sources: [],
     stages: [],
   };
-  const used = new Set<number>();
-  const keyOf = (r: string[]) => companyKey(cfg, r[COL.company] ?? '');
-  let next = first + rows.length;
-  for (const j of pendingMatches(cfg, db)) {
-    if (!hasLink(j.url)) {
-      plan.noLink.push(j.id);
+  const usedRows = new Set<number>();
+  const keyOf = (row: string[]) => companyKey(cfg, row[COL.company] ?? '');
+  let nextRow = firstRow + rows.length;
+  for (const job of pendingMatches(cfg, db)) {
+    if (!hasLink(job.url)) {
+      plan.noLink.push(job.id);
       continue;
     }
-    const ck = companyKey(cfg, j.company);
-    const title = j.title.trim().toLowerCase();
-    if (rows.some((r) => keyOf(r) === ck && (r[COL.role] ?? '').trim().toLowerCase() === title)) {
-      plan.alreadyThere.push(j.id);
+    const jobCompanyKey = companyKey(cfg, job.company);
+    const title = job.title.trim().toLowerCase();
+    if (rows.some((row) => keyOf(row) === jobCompanyKey && (row[COL.role] ?? '').trim().toLowerCase() === title)) {
+      plan.alreadyThere.push(job.id);
       continue;
     }
-    const notes = notesFor(cfg, j);
-    const source = sourceName(j.source);
+    const notes = notesFor(cfg, job);
+    const source = sourceName(job.source);
     if (!plan.sources.includes(source)) plan.sources.push(source);
-    const slot = rows.findIndex((r, i) => !used.has(i) && keyOf(r) === ck && openSlot(r));
+    const slot = rows.findIndex((row, index) => !usedRows.has(index) && keyOf(row) === jobCompanyKey && openSlot(row));
     if (slot >= 0) {
-      used.add(slot);
-      const n = first + slot;
-      const old = rows[slot]![COL.notes]?.trim();
-      plan.ops.push({ range: `${tab}!C${n}`, values: [[roleCell(j)]] });
-      plan.ops.push({ range: `${tab}!E${n}`, values: [[source]] });
+      usedRows.add(slot);
+      const rowNumber = firstRow + slot;
+      const oldNotes = rows[slot]![COL.notes]?.trim();
+      plan.ops.push({ range: `${tab}!C${rowNumber}`, values: [[roleCell(job)]] });
+      plan.ops.push({ range: `${tab}!E${rowNumber}`, values: [[source]] });
       if (['', 'To apply'].includes((rows[slot]![COL.stage] ?? '').trim()))
-        plan.ops.push({ range: `${tab}!H${n}`, values: [[REVIEW_STAGE]] });
-      const sep = old && !/[.!?]$/.test(old) ? '. ' : ' ';
-      plan.ops.push({ range: `${tab}!K${n}`, values: [[plain(old ? `${old}${sep}${notes}` : notes)]] });
+        plan.ops.push({ range: `${tab}!H${rowNumber}`, values: [[REVIEW_STAGE]] });
+      const separator = oldNotes && !/[.!?]$/.test(oldNotes) ? '. ' : ' ';
+      const mergedNotes = oldNotes ? `${oldNotes}${separator}${notes}` : notes;
+      plan.ops.push({ range: `${tab}!K${rowNumber}`, values: [[plain(mergedNotes)]] });
     } else {
-      const co = getCompany(db, j.company_key);
-      const type = co ? companyType(cfg, co) : null;
-      const tier = co?.tier ?? (type ? TYPE_TIER[type] : undefined) ?? '';
+      const company = getCompany(db, job.company_key);
+      const type = company ? companyType(cfg, company) : null;
+      const tier = company?.tier ?? (type ? TYPE_TIER[type] : undefined) ?? '';
       plan.ops.push({
-        range: `${tab}!A${next}:K${next}`,
+        range: `${tab}!A${nextRow}:K${nextRow}`,
         values: [
           [
-            plain(j.company),
+            plain(job.company),
             plain(tier),
-            roleCell(j),
-            plain(j.location),
+            roleCell(job),
+            plain(job.location),
             source,
             '',
             '',
@@ -156,9 +157,9 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
           ],
         ],
       });
-      next++;
+      nextRow++;
     }
-    plan.jobIds.push(j.id);
+    plan.jobIds.push(job.id);
   }
   if (plan.jobIds.length) plan.stages.push(REVIEW_STAGE);
   return plan;
@@ -179,19 +180,23 @@ export interface RoleCell {
 export function linkFixOps(cfg: Config, cells: RoleCell[]): SheetOp[] {
   const tab = quotedTab(cfg);
   return cells
-    .filter((c) => c.company.trim() && !hasLink(c.link))
-    .map((c) => ({
-      range: `${tab}!C${c.row}`,
-      values: [[hyperlink(companyJobsUrl(cfg, c.company.trim()), c.role.trim() || FIND_ROLES)]],
+    .filter((cell) => cell.company.trim() && !hasLink(cell.link))
+    .map((cell) => ({
+      range: `${tab}!C${cell.row}`,
+      values: [[hyperlink(companyJobsUrl(cfg, cell.company.trim()), cell.role.trim() || FIND_ROLES)]],
     }));
 }
 
-export function ackSheet(db: DatabaseSync, plan: Pick<SheetPlan, 'jobIds' | 'alreadyThere'>): number {
-  const upd = db.prepare("UPDATE jobs SET status = 'synced', updated_at = ? WHERE id = ? AND status = 'match'");
-  let n = 0;
-  for (const id of [...plan.jobIds, ...plan.alreadyThere]) n += Number(upd.run(new Date().toISOString(), id).changes);
-  return n;
+/** Marks the plan's jobs synced once the skill has written them; returns how many changed. */
+export function ackSheet(db: DatabaseSync, plan: Pick<SheetPlan, 'jobIds' | 'alreadyThere'>, now = new Date()): number {
+  const markSynced = db.prepare("UPDATE jobs SET status = 'synced', updated_at = ? WHERE id = ? AND status = 'match'");
+  let synced = 0;
+  for (const id of [...plan.jobIds, ...plan.alreadyThere])
+    synced += Number(markSynced.run(now.toISOString(), id).changes);
+  return synced;
 }
 
 export const sheetCompanies = (rows: string[][]) =>
-  rows.filter((r) => (r[COL.company] ?? '').trim()).map((r) => ({ company: r[COL.company]!, tier: r[COL.tier] ?? '' }));
+  rows
+    .filter((row) => (row[COL.company] ?? '').trim())
+    .map((row) => ({ company: row[COL.company]!, tier: row[COL.tier] ?? '' }));

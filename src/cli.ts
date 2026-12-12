@@ -3,21 +3,19 @@ import { join } from 'node:path';
 import { loadConfig } from './config.ts';
 import { seedFromSheet, upsertCompanies, type RawCompany } from './companies.ts';
 import { openDb } from './db.ts';
+import { doctorIssues } from './doctor.ts';
+import { note, paths, readJsonFile } from './files.ts';
 import {
   atsStep,
   backupDb,
   buildPlan,
   companiesDueStep,
-  doctorIssues,
   fitStep,
   gateStep,
   hitsStep,
   ingestStep,
   jdStep,
   markCareers,
-  note,
-  paths,
-  readJsonFile,
   recentlySynced,
   reportStep,
   statusCounts,
@@ -44,7 +42,7 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   sheet-links <role-cells.json>     give every company row without a link the company search link
   status | doctor`;
 
-const print = (v: unknown) => console.log(typeof v === 'string' ? v : JSON.stringify(v, null, 2));
+const print = (output: unknown) => console.log(typeof output === 'string' ? output : JSON.stringify(output, null, 2));
 
 // Only argument parsing and output here; the work lives in steps.ts and the modules it calls.
 async function main(argv: string[]) {
@@ -64,17 +62,17 @@ async function main(argv: string[]) {
       });
     }
     case 'hits': {
-      const r = hitsStep(cfg, db, args[0], args.includes('--final'));
+      const result = hitsStep(cfg, db, args[0], args.includes('--final'));
       // Indeed hits carry their job id for get_job_details and their link for the browser fallback.
-      const keep = r.keep.map((h) => ({
-        source: h.source,
-        externalId: h.externalId,
-        url: h.url,
-        company: h.company,
-        title: h.title,
-        location: h.location,
+      const keep = result.keep.map((hit) => ({
+        source: hit.source,
+        externalId: hit.externalId,
+        url: hit.url,
+        company: hit.company,
+        title: hit.title,
+        location: hit.location,
       }));
-      return print({ hits: r.hits, skipped: r.skipped, keep });
+      return print({ hits: result.hits, skipped: result.skipped, keep });
     }
     case 'ingest':
       return print(await ingestStep(cfg, db, args[0]));
@@ -97,14 +95,9 @@ async function main(argv: string[]) {
     case 'recent': {
       const days = args[0] ? Number(args[0]) : 14;
       if (!Number.isInteger(days) || days <= 0) throw new Error('usage: recent [days]');
-      const jobs = recentlySynced(db, days) as unknown as {
-        id: number;
-        fit_score: number;
-        company: string;
-        title: string;
-        url: string;
-      }[];
-      return print(jobs.map((j) => `${j.id}\t${j.fit_score}\t${j.company}\t${j.title}\t${j.url}`).join('\n') || 'none');
+      const jobs = recentlySynced(db, days);
+      const lines = jobs.map((job) => [job.id, job.fit_score, job.company, job.title, job.url].join('\t'));
+      return print(lines.join('\n') || 'none');
     }
     case 'sheet-plan': {
       const rows = readJsonFile<string[][]>(args[0]);
@@ -116,12 +109,12 @@ async function main(argv: string[]) {
     }
     case 'sheet-links': {
       const ops = linkFixOps(cfg, readJsonFile<RoleCell[]>(args[0]));
-      const out = join(paths(cfg).run, 'sheet-links.json');
+      const planFile = join(paths(cfg).run, 'sheet-links.json');
       writeFileSync(
-        out,
+        planFile,
         JSON.stringify({ spreadsheetId: cfg.sheet.spreadsheet_id, valueInputOption: 'USER_ENTERED', ops }, null, 2),
       );
-      return print({ planFile: out, rowsToLink: ops.length, ops });
+      return print({ planFile, rowsToLink: ops.length, ops });
     }
     case 'sheet-ack':
       return print(`synced ${ackSheet(db, readJsonFile<SheetPlan>(args[0]))} job(s)`);
@@ -143,7 +136,7 @@ async function main(argv: string[]) {
   }
 }
 
-main(process.argv.slice(2)).catch((e: Error) => {
-  console.error(e.message);
+main(process.argv.slice(2)).catch((error: Error) => {
+  console.error(error.message);
   process.exit(1);
 });

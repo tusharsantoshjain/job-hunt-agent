@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
-import type { Config } from './config.ts';
+import { DAY_MS, type Config } from './config.ts';
 import { getCompany, jobsWithStatus, setStatus } from './db.ts';
 import { companyProblem, FRESHER_ROLE, isExcluded, locationProblem, titleProblem, yearsProblem } from './gate.ts';
 import { cityOf, companyKey, normalizeText } from './names.ts';
@@ -25,61 +25,47 @@ export interface RawPosting extends Hit {
 
 // Indeed short links change on every call, so Indeed jobs are keyed by company/title/city. Other sources have stable URLs:
 // keying them by URL keeps five different "Software Engineer" postings at one company apart.
-const jobKey = (cfg: Config, p: Hit) =>
-  p.source === 'indeed'
-    ? `${companyKey(cfg, p.company)}|${normalizeText(p.title)}|${cityOf(cfg, p.location) ?? normalizeText(p.location)}`
-    : `${p.source}|${p.url.split('?')[0]}`;
+const jobKey = (cfg: Config, hit: Hit) =>
+  hit.source === 'indeed'
+    ? `${companyKey(cfg, hit.company)}|${normalizeText(hit.title)}|${cityOf(cfg, hit.location) ?? normalizeText(hit.location)}`
+    : `${hit.source}|${hit.url.split('?')[0]}`;
 // Same JD reposted under another company label, title or URL is the same job. The whole JD is hashed: postings at one
 // company often open with the same long company introduction.
 const jdHash = (jd: string) =>
   jd.trim().length < 200 ? null : createHash('sha1').update(normalizeText(jd)).digest('hex');
 
-const MONTHS: Record<string, number> = {
-  jan: 0,
-  feb: 1,
-  mar: 2,
-  apr: 3,
-  may: 4,
-  jun: 5,
-  jul: 6,
-  aug: 7,
-  sep: 8,
-  oct: 9,
-  nov: 10,
-  dec: 11,
-};
+const MONTHS = ['jan', 'feb', 'mar', 'apr', 'may', 'jun', 'jul', 'aug', 'sep', 'oct', 'nov', 'dec'];
+const POSTED_TODAY = /^(today|just now|few hours ago|\d+\+?\s*hours?\s+ago)$/i;
+const POSTED_AGO = /^(\d+)\+?\s*(day|week|month)s?\s+ago$/i; // "3 days ago", "3+ weeks ago"
+const UNIT_DAYS: Record<string, number> = { day: 1, week: 7, month: 30 };
+const MONTH_FIRST = /^([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/; // "October 01, 2026"
+const DAY_FIRST = /^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(\d{4})$/; // "1 Oct 2026"
+
+/** "2026", "Oct", "1" -> "2026-10-01"; an unknown month name -> null. */
+function isoDate(year: string, monthName: string, day: string): string | null {
+  const month = MONTHS.indexOf(monthName.toLowerCase());
+  return month < 0 ? null : `${year}-${String(month + 1).padStart(2, '0')}-${day.padStart(2, '0')}`;
+}
 
 /** ISO "2026-10-01", "October 01, 2026", "1 Oct 2026", "3 days ago", "3+ weeks ago", "Today", "Yesterday" -> "2026-10-01"; anything else -> null. */
-export function parsePosted(s: string | null | undefined, now = new Date()): string | null {
-  if (!s) return null;
-  const t = s.trim();
-  const rel = t.match(/^(\d+)\+?\s*(day|week|month)s?\s+ago$/i);
-  if (rel || /^(today|yesterday|just now|few hours ago|\d+\+?\s*hours?\s+ago)$/i.test(t)) {
-    const days = rel
-      ? +rel[1]! * ({ day: 1, week: 7, month: 30 } as Record<string, number>)[rel[2]!.toLowerCase()]!
-      : /^yesterday$/i.test(t)
-        ? 1
-        : 0;
-    return new Date(now.getTime() - days * 86_400_000).toISOString().slice(0, 10);
-  }
-  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
-  let m = t.match(/^([A-Za-z]{3})[a-z]*\.?\s+(\d{1,2}),?\s+(\d{4})$/) ?? null;
-  let y: number, mo: number | undefined, d: number;
-  if (m) {
-    mo = MONTHS[m[1]!.toLowerCase()];
-    d = +m[2]!;
-    y = +m[3]!;
-  } else if ((m = t.match(/^(\d{1,2})\s+([A-Za-z]{3})[a-z]*\.?,?\s+(\d{4})$/))) {
-    mo = MONTHS[m[2]!.toLowerCase()];
-    d = +m[1]!;
-    y = +m[3]!;
-  } else return null;
-  if (mo === undefined) return null;
-  return `${y}-${String(mo + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+export function parsePosted(text: string | null | undefined, now = new Date()): string | null {
+  if (!text) return null;
+  const value = text.trim();
+  const daysAgo = (days: number) => new Date(now.getTime() - days * DAY_MS).toISOString().slice(0, 10);
+  if (POSTED_TODAY.test(value)) return daysAgo(0);
+  if (/^yesterday$/i.test(value)) return daysAgo(1);
+  const ago = value.match(POSTED_AGO);
+  if (ago) return daysAgo(Number(ago[1]) * UNIT_DAYS[ago[2]!.toLowerCase()]!);
+  if (/^\d{4}-\d{2}-\d{2}/.test(value)) return value.slice(0, 10);
+  const monthFirst = value.match(MONTH_FIRST);
+  if (monthFirst) return isoDate(monthFirst[3]!, monthFirst[1]!, monthFirst[2]!);
+  const dayFirst = value.match(DAY_FIRST);
+  if (dayFirst) return isoDate(dayFirst[3]!, dayFirst[2]!, dayFirst[1]!);
+  return null;
 }
 
 export const ageDays = (posted: string, now: Date) =>
-  Math.floor((now.getTime() - Date.parse(`${posted}T00:00:00Z`)) / 86_400_000);
+  Math.floor((now.getTime() - Date.parse(`${posted}T00:00:00Z`)) / DAY_MS);
 
 /** Which hits are worth a details call: new, recent, title and location plausible, company not excluded or failing the company rules. */
 export function prefilter(
@@ -95,20 +81,20 @@ export function prefilter(
   };
   const known = db.prepare('SELECT 1 FROM jobs WHERE key = ?');
   const seen = new Set<string>();
-  for (const h of hits) {
-    const key = jobKey(cfg, h);
-    const posted = parsePosted(h.postedAt, now);
+  for (const hit of hits) {
+    const key = jobKey(cfg, hit);
+    const posted = parsePosted(hit.postedAt, now);
     if (seen.has(key) || known.get(key)) skip('known');
     else if (posted && ageDays(posted, now) > cfg.filters.max_age_days) skip('older than max_age_days');
-    else if (isExcluded(cfg, h.company)) skip('excluded company');
-    else if (titleProblem(h.title)) skip('title level');
-    else if (locationProblem(cfg, h.location, '')) skip('location');
-    else if (h.experience && ![null, FRESHER_ROLE].includes(yearsProblem(cfg, h.experience, now)))
+    else if (isExcluded(cfg, hit.company)) skip('excluded company');
+    else if (titleProblem(hit.title)) skip('title level');
+    else if (locationProblem(cfg, hit.location, '')) skip('location');
+    else if (hit.experience && ![null, FRESHER_ROLE].includes(yearsProblem(cfg, hit.experience, now)))
       skip('asks more years than mine');
     else {
-      const co = getCompany(db, companyKey(cfg, h.company));
-      if (co?.checked_at && companyProblem(cfg, co)) skip('company fails filters');
-      else keep.push(h);
+      const company = getCompany(db, companyKey(cfg, hit.company));
+      if (company?.checked_at && companyProblem(cfg, company)) skip('company fails filters');
+      else keep.push(hit);
     }
     seen.add(key);
   }
@@ -155,16 +141,17 @@ export interface IngestReport {
   invalid: number;
 }
 
-function isValidPosting(p: RawPosting): boolean {
+function isValidPosting(posting: RawPosting): boolean {
+  const required = [posting.source, posting.url, posting.company, posting.title, posting.location];
   return (
-    [p.source, p.url, p.company, p.title, p.location].every((v) => typeof v === 'string' && v.trim() !== '') &&
-    typeof p.jdText === 'string' &&
-    /^https?:\/\//.test(p.url)
+    required.every((field) => typeof field === 'string' && field.trim() !== '') &&
+    typeof posting.jdText === 'string' &&
+    /^https?:\/\//.test(posting.url)
   );
 }
 
 export function ingestPostings(cfg: Config, db: DatabaseSync, postings: RawPosting[], now = new Date()): IngestReport {
-  const rep: IngestReport = { received: postings.length, added: 0, duplicate: 0, stale: 0, invalid: 0 };
+  const report: IngestReport = { received: postings.length, added: 0, duplicate: 0, stale: 0, invalid: 0 };
   const byKey = db.prepare('SELECT 1 FROM jobs WHERE key = ?');
   const byHash = db.prepare('SELECT 1 FROM jobs WHERE jd_hash = ?');
   const insert = db.prepare(`
@@ -172,46 +159,46 @@ export function ingestPostings(cfg: Config, db: DatabaseSync, postings: RawPosti
       key, jd_hash, source, url, external_id, company, company_key, title, location, posted_at,
       jd_text, salary_text, remote, status, reason, first_seen, updated_at
     ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`);
-  for (const p of postings) {
-    if (!isValidPosting(p)) {
-      rep.invalid++;
+  for (const posting of postings) {
+    if (!isValidPosting(posting)) {
+      report.invalid++;
       continue;
     }
-    const key = jobKey(cfg, p);
-    const hash = jdHash(p.jdText);
+    const key = jobKey(cfg, posting);
+    const hash = jdHash(posting.jdText);
     if (byKey.get(key) || (hash && byHash.get(hash))) {
-      rep.duplicate++;
+      report.duplicate++;
       continue;
     }
-    const posted = parsePosted(p.postedAt, now);
+    const posted = parsePosted(posting.postedAt, now);
     let status: 'new' | 'stale' = 'new';
     let reason: string | null = null;
     if (posted && ageDays(posted, now) > cfg.filters.max_age_days) {
       status = 'stale';
       reason = `posted ${posted}`;
-      rep.stale++;
-    } else rep.added++;
-    const remote = p.remote === true || cityOf(cfg, p.location) === 'remote';
-    const ts = now.toISOString();
+      report.stale++;
+    } else report.added++;
+    const remote = posting.remote === true || cityOf(cfg, posting.location) === 'remote';
+    const timestamp = now.toISOString();
     insert.run(
       key,
       hash,
-      p.source,
-      p.url,
-      p.externalId ?? null,
-      p.company.trim(),
-      companyKey(cfg, p.company),
-      p.title.trim(),
-      p.location.trim(),
+      posting.source,
+      posting.url,
+      posting.externalId ?? null,
+      posting.company.trim(),
+      companyKey(cfg, posting.company),
+      posting.title.trim(),
+      posting.location.trim(),
       posted,
-      p.jdText,
-      p.salaryText ?? null,
+      posting.jdText,
+      posting.salaryText ?? null,
       remote ? 1 : 0,
       status,
       reason,
-      ts,
-      ts,
+      timestamp,
+      timestamp,
     );
   }
-  return rep;
+  return report;
 }

@@ -25,11 +25,11 @@ export function lookupByCompany<T>(cfg: Pick<Config, 'filters'>, map: Record<str
 
 /** One of the configured cities, "remote", or null when the location is elsewhere. */
 export function cityOf(cfg: Pick<Config, 'search'>, location: string): string | null {
-  const loc = location.toLowerCase();
-  if (/\bremote\b/.test(loc)) return 'remote';
+  const lowered = location.toLowerCase();
+  if (/\bremote\b/.test(lowered)) return 'remote';
   for (const [alias, city] of Object.entries(cfg.search.city_aliases))
-    if (loc.includes(alias.toLowerCase())) return city;
-  return cfg.search.cities.find((c) => loc.includes(c.toLowerCase())) ?? null;
+    if (lowered.includes(alias.toLowerCase())) return city;
+  return cfg.search.cities.find((city) => lowered.includes(city.toLowerCase())) ?? null;
 }
 
 /** Home country's English name from search.country, e.g. "IN" -> "India". */
@@ -37,8 +37,8 @@ export const homeCountry = (cfg: Pick<Config, 'search'>) =>
   new Intl.DisplayNames(['en'], { type: 'region' }).of(cfg.search.country) ?? cfg.search.country;
 
 /** Lowercase words only, for comparing titles and JD text. */
-export const normalizeText = (s: string) =>
-  s
+export const normalizeText = (text: string) =>
+  text
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, ' ')
     .trim();

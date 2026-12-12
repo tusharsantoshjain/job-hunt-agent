@@ -3,7 +3,6 @@ import { test } from 'node:test';
 import {
   companiesDue,
   companyType,
-  isMnc,
   manualPayLpa,
   mncOf,
   parseEmployees,
@@ -48,8 +47,8 @@ test('companies: sheet pin survives refresh; due list respects the refresh windo
     [{ name: 'Sarvam AI', hqCountry: 'IN', employees: 300, listed: false, tier: 'Remote US' }],
     NOW,
   );
-  const row = db.prepare('SELECT mnc, tier FROM companies').get() as any;
-  assert.deepEqual({ ...row }, { mnc: 1, tier: 'Product MNC' });
+  const row = db.prepare('SELECT pinned, tier FROM companies').get() as any;
+  assert.deepEqual({ ...row }, { pinned: 1, tier: 'Product MNC' });
   assert.deepEqual(companiesDue(cfg, db, ['Sarvam AI'], NOW), []);
   assert.deepEqual(companiesDue(cfg, db, ['Sarvam AI'], new Date(NOW.getTime() + 31 * 86_400_000)), ['Sarvam AI']);
 });
@@ -118,11 +117,20 @@ test('per-company config matches by company key, not the raw name', () => {
     rawConfig.filters.mnc_overrides = { Increff: false, 'Acme Corp': true };
     rawConfig.filters.salary_2y_lpa = { Nagarro: 8.5 };
   });
-  const row = (name: string, mnc: number | null) => ({ name, mnc });
-  assert.equal(isMnc(cfg, row('Increff Technologies Pvt Ltd', 1)), false);
-  assert.equal(isMnc(cfg, row('ACME corporation', null)), true);
-  assert.equal(isMnc(cfg, row('Telstra', 1)), true);
-  assert.equal(isMnc(cfg, row('Unknown', null)), null);
+  // A big foreign company: an MNC by its facts unless an override says otherwise.
+  const bigForeignCompany = (name: string) => ({
+    name,
+    hq_country: 'US',
+    employees: 50000,
+    listed: 1,
+    business_model: null,
+    funding_stage: null,
+    pinned: 0,
+    tier: null,
+  });
+  assert.equal(companyType(cfg, bigForeignCompany('Increff Technologies Pvt Ltd')), null);
+  assert.equal(companyType(cfg, { ...bigForeignCompany('ACME corporation'), hq_country: null }), 'mnc');
+  assert.equal(companyType(cfg, bigForeignCompany('Telstra')), 'mnc');
   assert.equal(mncOf(cfg, { name: 'increff private limited', hq_country: 'IN', employees: 500000, listed: 1 }), false);
   assert.equal(manualPayLpa(cfg, 'Nagarro Software Pvt Ltd'), null); // "software" is not a suffix: a different key
   assert.equal(manualPayLpa(cfg, 'NAGARRO Pvt. Ltd.'), 8.5);

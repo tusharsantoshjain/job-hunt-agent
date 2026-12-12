@@ -39,7 +39,6 @@ CREATE INDEX IF NOT EXISTS jobs_jd_hash ON jobs(jd_hash);
 CREATE TABLE IF NOT EXISTS companies (
   key TEXT PRIMARY KEY,
   name TEXT NOT NULL,
-  mnc INTEGER,
   tier TEXT,
   hq_country TEXT,
   employees INTEGER,
@@ -101,7 +100,6 @@ export interface JobRow {
 export interface CompanyRow {
   key: string;
   name: string;
-  mnc: number | null;
   tier: string | null;
   hq_country: string | null;
   employees: number | null;

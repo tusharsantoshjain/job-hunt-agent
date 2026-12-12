@@ -43,7 +43,7 @@ export interface Config {
   timezone: string; // IANA zone that decides the run's day, e.g. "Asia/Kolkata"; the Cowork shell runs in UTC
 }
 
-const NUMS: [keyof Config['filters'], number, number][] = [
+const NUMBER_RANGES: [keyof Config['filters'], number, number][] = [
   ['max_age_days', 1, 365],
   ['salary_floor_lpa', 0, 200],
   ['rating_overall_min', 0, 5],
@@ -52,68 +52,72 @@ const NUMS: [keyof Config['filters'], number, number][] = [
   ['min_employees', 0, 1e7],
 ];
 
+export const DAY_MS = 86_400_000;
+
 /** My experience in years, to the nearest half year, from filters.experience_since. */
 export function myYears(cfg: Pick<Config, 'filters'>, now = new Date()): number {
-  const [y, m] = cfg.filters.experience_since.split('-').map(Number) as [number, number];
-  const months = (now.getUTCFullYear() - y) * 12 + (now.getUTCMonth() + 1 - m);
+  const [startYear, startMonth] = cfg.filters.experience_since.split('-').map(Number) as [number, number];
+  const months = (now.getUTCFullYear() - startYear) * 12 + (now.getUTCMonth() + 1 - startMonth);
   return Math.max(0, Math.round((months / 12) * 2) / 2);
 }
 
 export function parseConfig(raw: unknown, repo = REPO): Config {
-  const c = raw as Config;
-  const errs: string[] = [];
-  if (!c || typeof c !== 'object') throw new Error('config: not an object');
-  const strings = (v: unknown) =>
-    Array.isArray(v) && v.length > 0 && v.every((s) => typeof s === 'string' && s.trim() !== '');
-  if (!strings(c.search?.queries)) errs.push('search.queries must be a non-empty list of strings');
-  if (!strings(c.search?.cities)) errs.push('search.cities must be a non-empty list of strings');
-  if (!/^[A-Za-z]{2}$/.test(c.search?.country ?? ''))
-    errs.push('search.country must be a two-letter country code, e.g. "IN"');
-  for (const [i, w] of (c.web ?? []).entries()) {
-    if (!w?.source || !/^https:\/\/.*\{q\}/.test(w.url ?? '') || !strings(w.terms))
-      errs.push(`web[${i}] needs source, an https url with {q}, and terms`);
+  const config = raw as Config;
+  const errors: string[] = [];
+  if (!config || typeof config !== 'object') throw new Error('config: not an object');
+  const nonEmptyStrings = (list: unknown) =>
+    Array.isArray(list) && list.length > 0 && list.every((item) => typeof item === 'string' && item.trim() !== '');
+  if (!nonEmptyStrings(config.search?.queries)) errors.push('search.queries must be a non-empty list of strings');
+  if (!nonEmptyStrings(config.search?.cities)) errors.push('search.cities must be a non-empty list of strings');
+  if (!/^[A-Za-z]{2}$/.test(config.search?.country ?? ''))
+    errors.push('search.country must be a two-letter country code, e.g. "IN"');
+  for (const [i, site] of (config.web ?? []).entries()) {
+    if (!site?.source || !/^https:\/\/.*\{q\}/.test(site.url ?? '') || !nonEmptyStrings(site.terms))
+      errors.push(`web[${i}] needs source, an https url with {q}, and terms`);
     // A city missing here would search the site with the plain name, which can drop its filters.
-    for (const city of w?.cities ? (c.search?.cities ?? []) : [])
-      if (!w.cities![city]) errs.push(`web[${i}] (${w.source}) has no spelling for "${city}"`);
+    for (const city of site?.cities ? (config.search?.cities ?? []) : [])
+      if (!site.cities![city]) errors.push(`web[${i}] (${site.source}) has no spelling for "${city}"`);
   }
-  for (const [i, b] of (c.search?.ats_boards ?? []).entries()) {
-    const problem = boardProblem(b);
-    if (problem) errs.push(`search.ats_boards[${i}] ${problem}`);
+  for (const [i, board] of (config.search?.ats_boards ?? []).entries()) {
+    const problem = boardProblem(board);
+    if (problem) errors.push(`search.ats_boards[${i}] ${problem}`);
   }
-  for (const [k, lo, hi] of NUMS) {
-    const v = c.filters?.[k];
-    if (typeof v !== 'number' || v < lo || v > hi) errs.push(`filters.${k} must be a number in ${lo}..${hi}`);
+  for (const [field, min, max] of NUMBER_RANGES) {
+    const value = config.filters?.[field];
+    if (typeof value !== 'number' || value < min || value > max)
+      errors.push(`filters.${field} must be a number in ${min}..${max}`);
   }
-  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(c.filters?.experience_since ?? ''))
-    errs.push('filters.experience_since must be "YYYY-MM"');
-  const fit = c.fit ?? ({} as Config['fit']);
+  if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(config.filters?.experience_since ?? ''))
+    errors.push('filters.experience_since must be "YYYY-MM"');
+  const fit = config.fit ?? ({} as Config['fit']);
   if (typeof fit.min_score !== 'number' || fit.min_score < 0 || fit.min_score > 100)
-    errs.push('fit.min_score must be a number in 0..100');
+    errors.push('fit.min_score must be a number in 0..100');
   if (!Number.isInteger(fit.max_matches_per_night) || fit.max_matches_per_night < 1)
-    errs.push('fit.max_matches_per_night must be a whole number, 1 or more');
-  if (!strings(c.filters?.company_types))
-    errs.push(
+    errors.push('fit.max_matches_per_night must be a whole number, 1 or more');
+  if (!nonEmptyStrings(config.filters?.company_types))
+    errors.push(
       'filters.company_types must list some of mnc, indian_product, funded_startup, early_startup, it_services, or be ["any"]',
     );
-  if (!c.sheet?.spreadsheet_id || !c.sheet?.tab) errs.push('sheet.spreadsheet_id and sheet.tab are required');
-  if (!Number.isInteger(c.sheet?.first_data_row) || c.sheet.first_data_row < 1)
-    errs.push('sheet.first_data_row must be a whole number, 1 or more');
-  if (!strings(c.sheet?.tiers)) errs.push('sheet.tiers must be a non-empty list of strings');
-  const timezone = c.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (!config.sheet?.spreadsheet_id || !config.sheet?.tab)
+    errors.push('sheet.spreadsheet_id and sheet.tab are required');
+  if (!Number.isInteger(config.sheet?.first_data_row) || config.sheet.first_data_row < 1)
+    errors.push('sheet.first_data_row must be a whole number, 1 or more');
+  if (!nonEmptyStrings(config.sheet?.tiers)) errors.push('sheet.tiers must be a non-empty list of strings');
+  const timezone = config.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   try {
     new Intl.DateTimeFormat('en-CA', { timeZone: timezone });
   } catch {
-    errs.push(`timezone "${timezone}" is not a valid IANA zone`);
+    errors.push(`timezone "${timezone}" is not a valid IANA zone`);
   }
-  if (errs.length) throw new Error(`config invalid:\n- ${errs.join('\n- ')}`);
-  const abs = (p: string) => (isAbsolute(p) ? p : join(repo, p));
+  if (errors.length) throw new Error(`config invalid:\n- ${errors.join('\n- ')}`);
+  const absolute = (path: string) => (isAbsolute(path) ? path : join(repo, path));
   return {
-    ...c,
+    ...config,
     repo,
-    data_dir: abs(c.data_dir ?? 'data'),
-    profile_path: abs(c.profile_path ?? 'config/profile.md'),
-    redact_terms: c.redact_terms ?? [],
-    company_refresh_days: c.company_refresh_days ?? 30,
+    data_dir: absolute(config.data_dir ?? 'data'),
+    profile_path: absolute(config.profile_path ?? 'config/profile.md'),
+    redact_terms: config.redact_terms ?? [],
+    company_refresh_days: config.company_refresh_days ?? 30,
     timezone,
   };
 }

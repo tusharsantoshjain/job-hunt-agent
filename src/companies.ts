@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Config } from './config.ts';
+import { DAY_MS, type Config } from './config.ts';
 import type { CompanyRow } from './db.ts';
 import { companyKey, lookupByCompany } from './names.ts';
 
@@ -27,18 +27,18 @@ export const TYPE_TIER: Partial<Record<CompanyType, string>> = {
   funded_startup: 'Funded startup',
   early_startup: 'Funded startup',
 };
-const MODELS = ['product', 'services'];
-const STAGES = ['seed', 'a', 'b', 'c', 'd+', 'listed', 'bootstrapped'];
+const BUSINESS_MODELS = ['product', 'services'];
+const FUNDING_STAGES = ['seed', 'a', 'b', 'c', 'd+', 'listed', 'bootstrapped'];
 
 /** "10,000+" -> 10000, "1,001 to 5,000" -> 1001, 250 -> 250. */
-export function parseEmployees(v: string | number | null | undefined): number | null {
-  if (typeof v === 'number') return Number.isFinite(v) ? v : null;
-  const m = v?.replace(/,/g, '').match(/\d+/);
-  return m ? +m[0] : null;
+export function parseEmployees(value: string | number | null | undefined): number | null {
+  if (typeof value === 'number') return Number.isFinite(value) ? value : null;
+  const digits = value?.replace(/,/g, '').match(/\d+/);
+  return digits ? Number(digits[0]) : null;
 }
 
-const validRating = (v: unknown) => (typeof v === 'number' && v >= 0 && v <= 5 ? v : null);
-const toFlag = (v: boolean | null | undefined) => (v === true ? 1 : v === false ? 0 : null);
+const validRating = (value: unknown) => (typeof value === 'number' && value >= 0 && value <= 5 ? value : null);
+const toFlag = (value: boolean | null | undefined) => (value === true ? 1 : value === false ? 0 : null);
 
 /** filters.mnc_overrides entry for this company, or null when there is none. */
 function mncOverride(cfg: Config, name: string): boolean | null {
@@ -46,27 +46,25 @@ function mncOverride(cfg: Config, name: string): boolean | null {
   return typeof override === 'boolean' ? override : null;
 }
 
-/** MNC status as the filters see it: my override first, then the cached verdict. */
-export const isMnc = (cfg: Config, co: Pick<CompanyRow, 'name' | 'mnc'>): boolean | null =>
-  mncOverride(cfg, co.name) ?? (co.mnc === null ? null : co.mnc === 1);
-
 /** My own note of 2-year pay at this company (filters.salary_2y_lpa), or null. */
 export function manualPayLpa(cfg: Config, name: string): number | null {
   const pay = lookupByCompany(cfg, cfg.filters.salary_2y_lpa, name);
   return typeof pay === 'number' ? pay : null;
 }
 
+/** Whether the facts make this an MNC: my override first, then HQ, size and listing. Null = HQ unknown. */
 export function mncOf(
   cfg: Config,
-  c: Pick<CompanyRow, 'name' | 'hq_country' | 'employees' | 'listed'>,
+  company: Pick<CompanyRow, 'name' | 'hq_country' | 'employees' | 'listed'>,
 ): boolean | null {
-  const override = mncOverride(cfg, c.name);
+  const override = mncOverride(cfg, company.name);
   if (override !== null) return override;
-  if (!c.hq_country) return null;
-  if (c.hq_country.toUpperCase() !== cfg.search.country.toUpperCase())
-    return (c.employees ?? 0) >= cfg.filters.min_employees;
+  if (!company.hq_country) return null;
+  const employees = company.employees ?? 0;
+  if (company.hq_country.toUpperCase() !== cfg.search.country.toUpperCase())
+    return employees >= cfg.filters.min_employees;
   // shortcut: a home-country company counts only when listed and big; product vs services is left to the salary rule and the fit judge.
-  return c.listed === 1 && (c.employees ?? 0) >= 5 * cfg.filters.min_employees;
+  return company.listed === 1 && employees >= 5 * cfg.filters.min_employees;
 }
 
 /**
@@ -76,84 +74,76 @@ export function mncOf(
  */
 export function companyType(
   cfg: Config,
-  c: Pick<
+  company: Pick<
     CompanyRow,
     'name' | 'hq_country' | 'employees' | 'listed' | 'business_model' | 'funding_stage' | 'pinned' | 'tier'
   >,
 ): CompanyType | null {
-  const override = mncOverride(cfg, c.name);
+  const override = mncOverride(cfg, company.name);
   if (override === true) return 'mnc';
-  if (c.pinned)
-    return c.tier === TYPE_TIER.indian_product
-      ? 'indian_product'
-      : c.tier === TYPE_TIER.funded_startup
-        ? 'funded_startup'
-        : 'mnc';
-  if (c.business_model === 'services') return 'it_services';
-  if (override === null && mncOf(cfg, c)) return 'mnc';
-  if (c.business_model !== 'product') return null;
-  const people = c.employees ?? 0;
-  const late = c.listed === 1 || c.funding_stage === 'listed' || c.funding_stage === 'd+';
-  if (c.hq_country === cfg.search.country.toUpperCase() && (late || people >= cfg.filters.min_employees))
+  if (company.pinned) {
+    if (company.tier === TYPE_TIER.indian_product) return 'indian_product';
+    if (company.tier === TYPE_TIER.funded_startup) return 'funded_startup';
+    return 'mnc';
+  }
+  if (company.business_model === 'services') return 'it_services';
+  if (override === null && mncOf(cfg, company)) return 'mnc';
+  if (company.business_model !== 'product') return null;
+  const employees = company.employees ?? 0;
+  const stage = company.funding_stage ?? '';
+  const lateStage = company.listed === 1 || stage === 'listed' || stage === 'd+';
+  if (company.hq_country === cfg.search.country.toUpperCase() && (lateStage || employees >= cfg.filters.min_employees))
     return 'indian_product';
-  if (['b', 'c', 'd+', 'listed'].includes(c.funding_stage ?? '') && people >= 100) return 'funded_startup';
-  if (['seed', 'a'].includes(c.funding_stage ?? '')) return 'early_startup';
+  if (['b', 'c', 'd+', 'listed'].includes(stage) && employees >= 100) return 'funded_startup';
+  if (['seed', 'a'].includes(stage)) return 'early_startup';
   return null;
 }
 
 export function upsertCompanies(
   cfg: Config,
   db: DatabaseSync,
-  list: RawCompany[],
+  companies: RawCompany[],
   now = new Date(),
 ): { saved: number; invalid: number } {
   let saved = 0;
   let invalid = 0;
-  const up = db.prepare(`
+  const upsert = db.prepare(`
     INSERT INTO companies (
-      key, name, mnc, tier, hq_country, employees, listed, rating_overall, rating_wlb,
+      key, name, tier, hq_country, employees, listed, rating_overall, rating_wlb,
       salary_avg_lpa, salary_source, page_url, source, business_model, funding_stage, checked_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     ON CONFLICT(key) DO UPDATE SET
       name = excluded.name,
-      mnc = CASE WHEN companies.pinned = 1 THEN companies.mnc ELSE excluded.mnc END, -- my Sheet's call stands
-      tier = COALESCE(companies.tier, excluded.tier), -- a tier already set is kept
+      tier = COALESCE(companies.tier, excluded.tier), -- a tier already set (by my Sheet or an earlier check) is kept
       hq_country = excluded.hq_country, employees = excluded.employees, listed = excluded.listed,
       rating_overall = excluded.rating_overall, rating_wlb = excluded.rating_wlb,
       salary_avg_lpa = excluded.salary_avg_lpa, salary_source = excluded.salary_source,
       page_url = excluded.page_url, source = excluded.source,
       business_model = excluded.business_model, funding_stage = excluded.funding_stage,
       checked_at = excluded.checked_at`);
-  for (const r of list) {
-    if (typeof r?.name !== 'string' || !r.name.trim()) {
+  for (const raw of companies) {
+    if (typeof raw?.name !== 'string' || !raw.name.trim()) {
       invalid++;
       continue;
     }
-    const row = {
-      name: r.name.trim(),
-      hq_country: r.hqCountry?.trim().toUpperCase() || null,
-      employees: parseEmployees(r.employees),
-      listed: toFlag(r.listed),
-    };
-    const tier = r.tier && cfg.sheet.tiers.includes(r.tier) ? r.tier : null;
-    const salaryAvg = typeof r.salaryAvgLpa === 'number' && r.salaryAvgLpa > 0 ? r.salaryAvgLpa : null;
-    const mnc = mncOf(cfg, row);
-    up.run(
-      companyKey(cfg, row.name),
-      row.name,
-      mnc === null ? null : mnc ? 1 : 0,
+    const name = raw.name.trim();
+    const tier = raw.tier && cfg.sheet.tiers.includes(raw.tier) ? raw.tier : null;
+    const salaryAvg = typeof raw.salaryAvgLpa === 'number' && raw.salaryAvgLpa > 0 ? raw.salaryAvgLpa : null;
+    upsert.run(
+      companyKey(cfg, name),
+      name,
       tier,
-      row.hq_country,
-      row.employees,
-      row.listed,
-      validRating(r.ratingOverall),
-      validRating(r.ratingWlb),
+      raw.hqCountry?.trim().toUpperCase() || null,
+      parseEmployees(raw.employees),
+      toFlag(raw.listed),
+      validRating(raw.ratingOverall),
+      validRating(raw.ratingWlb),
       salaryAvg,
       salaryAvg ? 'indeed-avg-all-levels' : null,
-      r.pageUrl ?? null,
-      r.source ?? 'indeed',
-      MODELS.includes(r.businessModel ?? '') ? r.businessModel! : null,
-      STAGES.includes(r.fundingStage ?? '') ? r.fundingStage! : null,
+      raw.pageUrl ?? null,
+      raw.source ?? 'indeed',
+      BUSINESS_MODELS.includes(raw.businessModel ?? '') ? raw.businessModel! : null,
+      FUNDING_STAGES.includes(raw.fundingStage ?? '') ? raw.fundingStage! : null,
       now.toISOString(),
     );
     saved++;
@@ -163,26 +153,26 @@ export function upsertCompanies(
 
 /** Companies tracked in my Sheet are in scope by my own call; their Tier says which type. Facts still come from the monthly refresh. */
 export function seedFromSheet(cfg: Config, db: DatabaseSync, rows: { company: string; tier: string }[]): number {
-  const ins = db.prepare(`INSERT INTO companies (key, name, mnc, tier, source, pinned) VALUES (?, ?, 1, ?, 'sheet', 1)
-    ON CONFLICT(key) DO UPDATE SET mnc = 1, pinned = 1, tier = COALESCE(excluded.tier, companies.tier)`);
-  let n = 0;
-  for (const r of rows)
-    if (r.company.trim()) {
-      ins.run(companyKey(cfg, r.company), r.company.trim(), r.tier || null);
-      n++;
+  const pin = db.prepare(`INSERT INTO companies (key, name, tier, source, pinned) VALUES (?, ?, ?, 'sheet', 1)
+    ON CONFLICT(key) DO UPDATE SET pinned = 1, tier = COALESCE(excluded.tier, companies.tier)`);
+  let pinned = 0;
+  for (const row of rows)
+    if (row.company.trim()) {
+      pin.run(companyKey(cfg, row.company), row.company.trim(), row.tier || null);
+      pinned++;
     }
-  return n;
+  return pinned;
 }
 
 /** Names whose cache entry is missing or older than company_refresh_days. */
 export function companiesDue(cfg: Config, db: DatabaseSync, names: string[], now = new Date()): string[] {
-  const get = db.prepare('SELECT checked_at FROM companies WHERE key = ?');
-  const cutoff = now.getTime() - cfg.company_refresh_days * 86_400_000;
-  const out = new Map<string, string>();
-  for (const n of names) {
-    const k = companyKey(cfg, n);
-    const row = get.get(k) as { checked_at: string | null } | undefined;
-    if (!out.has(k) && (!row?.checked_at || Date.parse(row.checked_at) < cutoff)) out.set(k, n.trim());
+  const lastChecked = db.prepare('SELECT checked_at FROM companies WHERE key = ?');
+  const cutoff = now.getTime() - cfg.company_refresh_days * DAY_MS;
+  const due = new Map<string, string>();
+  for (const name of names) {
+    const key = companyKey(cfg, name);
+    const row = lastChecked.get(key) as { checked_at: string | null } | undefined;
+    if (!due.has(key) && (!row?.checked_at || Date.parse(row.checked_at) < cutoff)) due.set(key, name.trim());
   }
-  return [...out.values()];
+  return [...due.values()];
 }

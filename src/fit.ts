@@ -8,28 +8,28 @@ const JD_MAX = 6000;
 
 /** Input for the fit judge: candidates with their JD and company facts. */
 export function candidatesFor(cfg: Config, db: DatabaseSync) {
-  return jobsWithStatus(db, 'candidate').map((j) => {
-    const co = getCompany(db, j.company_key);
+  return jobsWithStatus(db, 'candidate').map((job) => {
+    const company = getCompany(db, job.company_key);
     return {
-      jobId: j.id,
-      title: j.title,
-      company: j.company,
-      location: j.location,
-      postedAt: j.posted_at,
-      url: j.url,
-      flags: JSON.parse(j.flags) as string[],
-      company_facts: co
+      jobId: job.id,
+      title: job.title,
+      company: job.company,
+      location: job.location,
+      postedAt: job.posted_at,
+      url: job.url,
+      flags: JSON.parse(job.flags) as string[],
+      company_facts: company
         ? {
-            type: companyType(cfg, co),
-            tier: co.tier,
-            hq: co.hq_country,
-            employees: co.employees,
-            funding: co.funding_stage,
-            rating: co.rating_overall,
-            wlb: co.rating_wlb,
+            type: companyType(cfg, company),
+            tier: company.tier,
+            hq: company.hq_country,
+            employees: company.employees,
+            funding: company.funding_stage,
+            rating: company.rating_overall,
+            wlb: company.rating_wlb,
           }
         : null,
-      jd: j.jd_text.slice(0, JD_MAX),
+      jd: job.jd_text.slice(0, JD_MAX),
     };
   });
 }
@@ -43,47 +43,43 @@ export interface FitResult {
   reviewer: { agree: boolean; score: number; note: string };
 }
 
-const isPercent = (v: unknown) => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 100;
+const DIMENSIONS = ['skills', 'years', 'domain', 'seniority'] as const;
+const isPercent = (value: unknown) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100;
 
 /** Name of the first invalid field, or null when the result is usable. */
-function fitResultProblem(r: FitResult): string | null {
-  if (!Number.isInteger(r?.jobId)) return 'jobId';
-  if (!isPercent(r.score) || !isPercent(r.reviewer?.score)) return 'score';
-  if (
-    !r.dimensions ||
-    !['skills', 'years', 'domain', 'seniority'].every((k) =>
-      isPercent(r.dimensions[k as keyof FitResult['dimensions']]),
-    )
-  )
+function fitResultProblem(result: FitResult): string | null {
+  if (!Number.isInteger(result?.jobId)) return 'jobId';
+  if (!isPercent(result.score) || !isPercent(result.reviewer?.score)) return 'score';
+  if (!result.dimensions || !DIMENSIONS.every((dimension) => isPercent(result.dimensions[dimension])))
     return 'dimensions';
-  if (!Array.isArray(r.gaps) || !r.gaps.every((g) => typeof g === 'string')) return 'gaps';
-  if (typeof r.why !== 'string' || typeof r.reviewer.note !== 'string') return 'why/note';
+  if (!Array.isArray(result.gaps) || !result.gaps.every((gap) => typeof gap === 'string')) return 'gaps';
+  if (typeof result.why !== 'string' || typeof result.reviewer.note !== 'string') return 'why/note';
   return null;
 }
 
 /** The reviewer's score is final: it saw the judge's reasoning and the JD. */
 export function ingestFit(cfg: Config, db: DatabaseSync, results: FitResult[], now = new Date()) {
-  const rep = { match: 0, weak: 0, rejected: [] as string[] };
-  const upd = db.prepare('UPDATE jobs SET status = ?, fit_score = ?, fit_json = ?, updated_at = ? WHERE id = ?');
-  for (const r of results) {
-    const bad = fitResultProblem(r);
-    const row = bad ? undefined : getJob(db, r.jobId);
-    if (bad || row?.status !== 'candidate') {
-      rep.rejected.push(`${r?.jobId}: ${bad ?? 'not a candidate'}`);
+  const report = { match: 0, weak: 0, rejected: [] as string[] };
+  const saveFit = db.prepare('UPDATE jobs SET status = ?, fit_score = ?, fit_json = ?, updated_at = ? WHERE id = ?');
+  for (const result of results) {
+    const problem = fitResultProblem(result);
+    const job = problem ? undefined : getJob(db, result.jobId);
+    if (problem || job?.status !== 'candidate') {
+      report.rejected.push(`${result?.jobId}: ${problem ?? 'not a candidate'}`);
       continue;
     }
-    const final = Math.round(r.reviewer.score);
-    const clean = {
-      ...r,
-      why: scrub(cfg, r.why),
-      gaps: r.gaps.map((g) => scrub(cfg, g)),
-      reviewer: { ...r.reviewer, note: scrub(cfg, r.reviewer.note) },
+    const finalScore = Math.round(result.reviewer.score);
+    const scrubbed = {
+      ...result,
+      why: scrub(cfg, result.why),
+      gaps: result.gaps.map((gap) => scrub(cfg, gap)),
+      reviewer: { ...result.reviewer, note: scrub(cfg, result.reviewer.note) },
     };
-    const status = final >= cfg.fit.min_score ? 'match' : 'weak';
-    upd.run(status, final, JSON.stringify(clean), now.toISOString(), r.jobId);
-    rep[status]++;
+    const status = finalScore >= cfg.fit.min_score ? 'match' : 'weak';
+    saveFit.run(status, finalScore, JSON.stringify(scrubbed), now.toISOString(), result.jobId);
+    report[status]++;
   }
-  return rep;
+  return report;
 }
 
 /** Matches not yet written to the Sheet, best first, capped per night. */
@@ -92,5 +88,5 @@ export function pendingMatches(cfg: Config, db: DatabaseSync): (JobRow & { fit: 
     db
       .prepare("SELECT * FROM jobs WHERE status = 'match' ORDER BY fit_score DESC, id LIMIT ?")
       .all(cfg.fit.max_matches_per_night) as unknown as JobRow[]
-  ).map((j) => ({ ...j, fit: JSON.parse(j.fit_json!) as FitResult }));
+  ).map((job) => ({ ...job, fit: JSON.parse(job.fit_json!) as FitResult }));
 }

@@ -31,42 +31,47 @@ interface ScriptParams extends AtsBoard {
 }
 
 /** The page the browser opens before running the script, so the script's API calls are same-origin. */
-function boardPage(b: AtsBoard): string {
-  if (b.ats === 'greenhouse') return `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(b.board)}/jobs`;
-  if (b.ats === 'lever') return `https://api.lever.co/v0/postings/${encodeURIComponent(b.board)}?mode=json&limit=1`;
-  return b.board;
+function boardPage(board: AtsBoard): string {
+  const token = encodeURIComponent(board.board);
+  if (board.ats === 'greenhouse') return `https://boards-api.greenhouse.io/v1/boards/${token}/jobs`;
+  if (board.ats === 'lever') return `https://api.lever.co/v0/postings/${token}?mode=json&limit=1`;
+  return board.board;
 }
 
 /**
  * Runs in the browser, not in Node: boardScript sends its source text, so it may only use its own parameter and browser
  * built-ins (fetch, DOMParser). Resolves to a JSON string holding the postings for `bin/jha ingest`.
  */
-async function readBoard(P: ScriptParams): Promise<string> {
-  const senior = new RegExp(P.senior, 'i');
-  const junior = new RegExp(P.junior, 'i');
-  const engineering = new RegExp(P.engineering, 'i');
+async function readBoard(params: ScriptParams): Promise<string> {
+  const DAY_MS = 86_400_000; // same as config.ts's DAY_MS: this function cannot import
+  const senior = new RegExp(params.senior, 'i');
+  const junior = new RegExp(params.junior, 'i');
+  const engineering = new RegExp(params.engineering, 'i');
 
   const decode = (s: string) => new DOMParser().parseFromString(s, 'text/html').documentElement.textContent ?? '';
   const toText = (html: string | undefined) =>
     decode((html ?? '').replace(/<(br|\/p|\/li|\/h\d|\/div|\/ul)[^>]*>/gi, '\n'))
       .replace(/\n\s*\n+/g, '\n\n')
       .trim()
-      .slice(0, P.jdMax);
+      .slice(0, params.jdMax);
 
   // Same rule as remoteAbroad in gate.ts: one of my places, or remote that names nowhere else but my country.
   const placeOk = (location: string | undefined) => {
-    const l = (location ?? '').toLowerCase();
-    if (P.places.some((place) => l.includes(place))) return true;
-    const rest = l
+    const lowered = (location ?? '').toLowerCase();
+    if (params.places.some((place) => lowered.includes(place))) return true;
+    const rest = lowered
       .replace(/\bremote\b/g, ' ')
       .replace(/[^a-z]+/g, ' ')
       .trim();
-    return P.remote && /\bremote\b/.test(l) && (rest === '' || ` ${rest} `.includes(` ${P.home} `));
+    return params.remote && /\bremote\b/.test(lowered) && (rest === '' || ` ${rest} `.includes(` ${params.home} `));
   };
   const titleOk = (title: string) => engineering.test(title) && !senior.test(title) && !junior.test(title);
   const wanted = (title: string, location: string | undefined, ageDays: number | null, url: string) =>
-    titleOk(title) && placeOk(location) && !(ageDays !== null && ageDays > P.maxAgeDays) && !P.known.includes(url);
-  const daysSince = (iso: string | null) => (iso ? (P.now - Date.parse(iso)) / 86_400_000 : null);
+    titleOk(title) &&
+    placeOk(location) &&
+    !(ageDays !== null && ageDays > params.maxAgeDays) &&
+    !params.known.includes(url);
+  const daysSince = (iso: string | null) => (iso ? (params.now - Date.parse(iso)) / DAY_MS : null);
 
   const getJson = async (url: string, init?: RequestInit): Promise<any> => {
     const response = await fetch(url, init);
@@ -75,7 +80,7 @@ async function readBoard(P: ScriptParams): Promise<string> {
   };
 
   const out: object[] = [];
-  const add = (p: {
+  const add = (posting: {
     url: string;
     title: string;
     location: string;
@@ -83,16 +88,22 @@ async function readBoard(P: ScriptParams): Promise<string> {
     jdText: string;
     salaryText?: string | null;
   }) => {
-    if (out.length >= P.perBoard) return;
-    out.push({ source: P.ats, company: P.company, salaryText: null, remote: /\bremote\b/i.test(p.location), ...p });
+    if (out.length >= params.perBoard) return;
+    out.push({
+      source: params.ats,
+      company: params.company,
+      salaryText: null,
+      remote: /\bremote\b/i.test(posting.location),
+      ...posting,
+    });
   };
 
-  if (P.ats === 'greenhouse') {
+  if (params.ats === 'greenhouse') {
     const board = await getJson(
-      `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(P.board)}/jobs?content=true`,
+      `https://boards-api.greenhouse.io/v1/boards/${encodeURIComponent(params.board)}/jobs?content=true`,
     );
     for (const job of board.jobs ?? []) {
-      const url = `https://boards.greenhouse.io/${P.board}/jobs/${job.id}`;
+      const url = `https://boards.greenhouse.io/${params.board}/jobs/${job.id}`;
       const location = job.location?.name ?? '';
       const posted = job.first_published ?? job.updated_at ?? null;
       if (!wanted(job.title, location, daysSince(posted), url)) continue;
@@ -107,11 +118,11 @@ async function readBoard(P: ScriptParams): Promise<string> {
     }
   }
 
-  if (P.ats === 'lever') {
-    const jobs = await getJson(`https://api.lever.co/v0/postings/${encodeURIComponent(P.board)}?mode=json`);
+  if (params.ats === 'lever') {
+    const jobs = await getJson(`https://api.lever.co/v0/postings/${encodeURIComponent(params.board)}?mode=json`);
     for (const job of jobs ?? []) {
-      const c = job.categories ?? {};
-      const places = [...new Set([c.location, ...(c.allLocations ?? [])].filter(Boolean))];
+      const categories = job.categories ?? {};
+      const places = [...new Set([categories.location, ...(categories.allLocations ?? [])].filter(Boolean))];
       const location = places.join(', ') + (job.workplaceType === 'remote' ? ', Remote' : '');
       const posted = job.createdAt ? new Date(job.createdAt).toISOString() : null;
       if (!wanted(job.text, location, daysSince(posted), job.hostedUrl)) continue;
@@ -119,7 +130,7 @@ async function readBoard(P: ScriptParams): Promise<string> {
       const jdText = [job.descriptionPlain, ...lists, job.additionalPlain]
         .filter(Boolean)
         .join('\n\n')
-        .slice(0, P.jdMax);
+        .slice(0, params.jdMax);
       const pay = job.salaryRange;
       const salaryText = pay ? `${pay.min}-${pay.max} ${pay.currency} ${pay.interval ?? ''}` : null;
       add({
@@ -133,15 +144,15 @@ async function readBoard(P: ScriptParams): Promise<string> {
     }
   }
 
-  if (P.ats === 'workday') {
-    const api = `https://${P.host}/wday/cxs/${P.tenant}/${P.site}`;
-    const link = (job: any) => `https://${P.host}/${P.site}${job.externalPath}`;
+  if (params.ats === 'workday') {
+    const api = `https://${params.host}/wday/cxs/${params.tenant}/${params.site}`;
+    const link = (job: any) => `https://${params.host}/${params.site}${job.externalPath}`;
     const postedDaysAgo = (text: string | undefined) => {
-      const t = (text ?? '').toLowerCase();
-      if (t.includes('today')) return 0;
-      if (t.includes('yesterday')) return 1;
-      const m = t.match(/(\d+)(\+?)\s*days?/); // "30+ Days Ago" is more than 30
-      return m ? Number(m[1]) + (m[2] ? 1 : 0) : null;
+      const lowered = (text ?? '').toLowerCase();
+      if (lowered.includes('today')) return 0;
+      if (lowered.includes('yesterday')) return 1;
+      const match = lowered.match(/(\d+)(\+?)\s*days?/); // "30+ Days Ago" is more than 30
+      return match ? Number(match[1]) + (match[2] ? 1 : 0) : null;
     };
     // Six requests at a time: the browser tool stops a script after 45 seconds.
     const inChunks = async <T, R>(items: T[], fn: (item: T) => Promise<R>) => {
@@ -157,17 +168,17 @@ async function readBoard(P: ScriptParams): Promise<string> {
         body: JSON.stringify({ appliedFacets: {}, limit: 20, offset: 0, searchText }),
       });
     const listed = new Map<string, any>();
-    for (const page of await inChunks(P.searches, search)) {
+    for (const page of await inChunks(params.searches, search)) {
       for (const job of page.jobPostings ?? []) listed.set(job.externalPath, job);
     }
 
     // "2 Locations" names no place, so those are decided on the details instead.
     const listedPlace = (job: any) =>
-      /^\d+ locations?$/i.test(job.locationsText ?? '') ? P.places[0] : job.locationsText;
+      /^\d+ locations?$/i.test(job.locationsText ?? '') ? params.places[0] : job.locationsText;
     const picks = [...listed.values()].filter((job) =>
       wanted(job.title, listedPlace(job), postedDaysAgo(job.postedOn), link(job)),
     );
-    const details = await inChunks(picks.slice(0, 2 * P.perBoard), async (job) => ({
+    const details = await inChunks(picks.slice(0, 2 * params.perBoard), async (job) => ({
       job,
       info: (await getJson(api + job.externalPath)).jobPostingInfo ?? {},
     }));
@@ -189,12 +200,12 @@ async function readBoard(P: ScriptParams): Promise<string> {
 }
 
 /** The browser script for one board: readBoard's source, called with this board's parameters. */
-export function boardScript(cfg: Config, b: AtsBoard, known: string[], now = new Date()): string {
+export function boardScript(cfg: Config, board: AtsBoard, known: string[], now = new Date()): string {
   const searchPlaces = [...cfg.search.cities, ...(cfg.search.include_remote ? ['remote'] : [])];
   const params: ScriptParams = {
-    ...b,
-    ...(b.ats === 'workday' ? workdayParts(b.board) : {}),
-    places: [...cfg.search.cities, ...Object.keys(cfg.search.city_aliases)].map((c) => c.toLowerCase()),
+    ...board,
+    ...(board.ats === 'workday' ? workdayParts(board.board) : {}),
+    places: [...cfg.search.cities, ...Object.keys(cfg.search.city_aliases)].map((place) => place.toLowerCase()),
     home: homeCountry(cfg).toLowerCase(),
     remote: cfg.search.include_remote,
     maxAgeDays: cfg.filters.max_age_days,
@@ -215,9 +226,14 @@ export function boardScript(cfg: Config, b: AtsBoard, known: string[], now = new
 export function atsPlan(cfg: Config, db: DatabaseSync, now = new Date()) {
   // shortcut: every stored URL of the board goes into its script; prune by age if a board ever holds thousands.
   const urlsOf = db.prepare('SELECT url FROM jobs WHERE source = ? AND url LIKE ?');
-  return (cfg.search.ats_boards ?? []).map((b) => {
-    const urlPart = b.ats === 'workday' ? (workdayParts(b.board)?.host ?? b.board) : `/${b.board}/`;
-    const known = (urlsOf.all(b.ats, `%${urlPart}%`) as { url: string }[]).map((r) => r.url);
-    return { company: b.company, ats: b.ats, page: boardPage(b), script: boardScript(cfg, b, known, now) };
+  return (cfg.search.ats_boards ?? []).map((board) => {
+    const urlPart = board.ats === 'workday' ? (workdayParts(board.board)?.host ?? board.board) : `/${board.board}/`;
+    const known = (urlsOf.all(board.ats, `%${urlPart}%`) as { url: string }[]).map((row) => row.url);
+    return {
+      company: board.company,
+      ats: board.ats,
+      page: boardPage(board),
+      script: boardScript(cfg, board, known, now),
+    };
   });
 }

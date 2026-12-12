@@ -22,6 +22,7 @@ test('parsePosted handles Indeed, short and ISO dates', () => {
   assert.equal(parsePosted('Today', NOW), '2026-10-29');
   assert.equal(parsePosted('Yesterday', NOW), '2026-10-28');
   assert.equal(parsePosted('Few days ago'), null);
+  assert.equal(parsePosted('1 Foo 2026'), null); // unknown month
   assert.equal(parsePosted(null), null);
 });
 

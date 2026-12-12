@@ -17,8 +17,8 @@ export function titleProblem(title: string): string | null {
   return null;
 }
 
-// A remote role that needs work authorization abroad.
-const US_ONLY = new RegExp(
+// A remote role that needs work authorization in the US, UK, Canada or Europe.
+const WORK_AUTH_ABROAD = new RegExp(
   [
     /authori[sz]ed to work in the (u\.?s\.?a?|united states)/,
     /\bu\.?s\.? (citizens?|citizenship|work authori[sz]ation)\b/,
@@ -39,11 +39,11 @@ export function remoteAbroad(cfg: Pick<Config, 'search'>, location: string): boo
     .replace(/[^a-z]+/gi, ' ')
     .trim()
     .toLowerCase();
-  const home = [homeCountry(cfg), ...cfg.search.cities, ...Object.keys(cfg.search.city_aliases)].map((p) =>
-    p.toLowerCase(),
+  const homePlaces = [homeCountry(cfg), ...cfg.search.cities, ...Object.keys(cfg.search.city_aliases)].map((place) =>
+    place.toLowerCase(),
   );
   // Whole words: "Indiana" is not "India".
-  return rest !== '' && !home.some((p) => ` ${rest} `.includes(` ${p} `));
+  return rest !== '' && !homePlaces.some((place) => ` ${rest} `.includes(` ${place} `));
 }
 
 export function locationProblem(cfg: Config, location: string, jd: string): string | null {
@@ -51,7 +51,7 @@ export function locationProblem(cfg: Config, location: string, jd: string): stri
   if (city === null) return `location "${location}" is not in my cities`;
   if (city !== 'remote') return null;
   if (!cfg.search.include_remote) return 'remote roles are off';
-  if (US_ONLY.test(`${location}\n${jd}`)) return 'remote role needs US (or other non-India) work authorization';
+  if (WORK_AUTH_ABROAD.test(`${location}\n${jd}`)) return 'remote role needs work authorization in another country';
   if (remoteAbroad(cfg, location)) return 'remote role is based in another country';
   return null;
 }
@@ -79,23 +79,23 @@ function inOptionalSection(jd: string, at: number): boolean {
 /** Required years in a JD or a card, e.g. "6+ years", "2-4 yrs", "3 to 5 years", "1-3 Yrs". Optional and non-experience mentions are left out. */
 function yearsAsked(jd: string): { lo: number; hi: number | null }[] {
   const out: { lo: number; hi: number | null }[] = [];
-  const re = /(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*(\d{1,2}))?\s*\+?\s*(?:years?|yrs?)/gi;
-  for (const m of jd.matchAll(re)) {
-    const end = m.index + m[0].length;
+  const yearsPattern = /(\d{1,2})\s*(?:\+|plus)?\s*(?:(?:-|–|to)\s*(\d{1,2}))?\s*\+?\s*(?:years?|yrs?)/gi;
+  for (const match of jd.matchAll(yearsPattern)) {
+    const end = match.index + match[0].length;
     const after = jd.slice(end, end + 80).split(/[.;\n]/)[0]!;
     const before = jd
-      .slice(Math.max(0, m.index - 60), m.index)
+      .slice(Math.max(0, match.index - 60), match.index)
       .split(/[.;,\n]/)
       .at(-1)!;
     if (
       NOT_EXPERIENCE.test(after) ||
       OPTIONAL.test(before) ||
       OPTIONAL.test(after.split(',')[0]!) ||
-      inOptionalSection(jd, m.index)
+      inOptionalSection(jd, match.index)
     )
       continue;
-    const lo = +m[1]!,
-      hi = m[2] ? +m[2] : null;
+    const lo = Number(match[1]);
+    const hi = match[2] ? Number(match[2]) : null;
     if (lo <= 15 && (hi === null || (hi >= lo && hi <= 20))) out.push({ lo, hi });
   }
   return out;
@@ -108,50 +108,54 @@ export function yearsProblem(cfg: Config, jd: string, now = new Date()): string 
   const asks = yearsAsked(jd);
   if (!asks.length) return null;
   // The strictest requirement decides: "6+ years of Java, 2+ years of React" is a 6-year role.
-  const lo = Math.max(...asks.map((a) => a.lo));
+  const strictest = Math.max(...asks.map((ask) => ask.lo));
   const mine = myYears(cfg, now);
-  if (lo > mine) return `asks ${lo}+ years (I have ${mine})`;
+  if (strictest > mine) return `asks ${strictest}+ years (I have ${mine})`;
   const min = cfg.filters.min_years;
-  if (asks.every((a) => a.lo < min && (a.hi ?? a.lo) <= min)) return FRESHER_ROLE;
+  if (asks.every((ask) => ask.lo < min && (ask.hi ?? ask.lo) <= min)) return FRESHER_ROLE;
   return null;
 }
 
 /** Upper end of a salary text in LPA: "₹12,00,000 - ₹18,00,000 a year", "12-18 LPA", "₹90,000 a month". */
 export function salaryMaxLpa(text: string | null | undefined): number | null {
   if (!text) return null;
-  const t = text.toLowerCase();
-  if (/lpa|lakh|lac\b/.test(t)) {
-    const nums = [...t.matchAll(/\d+(?:\.\d+)?/g)].map((m) => +m[0]).filter((n) => n > 0 && n < 500);
-    return nums.length ? Math.max(...nums) : null;
+  const lowered = text.toLowerCase();
+  if (/lpa|lakh|lac\b/.test(lowered)) {
+    const lakhs = [...lowered.matchAll(/\d+(?:\.\d+)?/g)]
+      .map((match) => Number(match[0]))
+      .filter((value) => value > 0 && value < 500);
+    return lakhs.length ? Math.max(...lakhs) : null;
   }
-  const nums = [...t.matchAll(/\d[\d,]*(?:\.\d+)?/g)].map((m) => +m[0].replace(/,/g, '')).filter((n) => n >= 1000);
-  if (!nums.length) return null;
-  const lpa = (Math.max(...nums) * (/month|\/mo|per mo/.test(t) ? 12 : 1)) / 1e5;
+  const rupees = [...lowered.matchAll(/\d[\d,]*(?:\.\d+)?/g)]
+    .map((match) => Number(match[0].replace(/,/g, '')))
+    .filter((value) => value >= 1000);
+  if (!rupees.length) return null;
+  const lpa = (Math.max(...rupees) * (/month|\/mo|per mo/.test(lowered) ? 12 : 1)) / 1e5;
   return lpa >= 0.5 && lpa < 500 ? Math.round(lpa * 10) / 10 : null;
 }
 
 export const isExcluded = (cfg: Config, name: string) => {
   const key = companyKey(cfg, name);
-  return cfg.filters.exclude_companies.some((c) => companyKey(cfg, c) === key);
+  return cfg.filters.exclude_companies.some((excluded) => companyKey(cfg, excluded) === key);
 };
 
 /** The company's type must be one I apply to (filters.company_types); "any" skips the rule. */
-function typeProblem(cfg: Config, co: CompanyRow): string | null {
+function typeProblem(cfg: Config, company: CompanyRow): string | null {
   if (cfg.filters.company_types.includes('any')) return null;
-  const type = companyType(cfg, co);
+  const type = companyType(cfg, company);
   if (type === null) return 'company type unknown';
   return cfg.filters.company_types.includes(type) ? null : `company type ${type} not wanted`;
 }
 
 /** Known ratings must clear the minimums. Unknown ones fail only under require_ratings, and never for companies pinned from my Sheet. */
-function ratingCheck(cfg: Config, co: CompanyRow): { problem: string | null; unknown: boolean } {
+function ratingCheck(cfg: Config, company: CompanyRow): { problem: string | null; unknown: boolean } {
   const { rating_overall_min: overallMin, rating_wlb_min: wlbMin, require_ratings: required } = cfg.filters;
-  if (co.rating_overall !== null && co.rating_overall < overallMin)
-    return { problem: `Indeed rating ${co.rating_overall} < ${overallMin}`, unknown: false };
-  if (co.rating_wlb !== null && co.rating_wlb < wlbMin)
-    return { problem: `Indeed work-life balance ${co.rating_wlb} < ${wlbMin}`, unknown: false };
-  const unknown = co.rating_overall === null || co.rating_wlb === null;
-  return { problem: unknown && required && !co.pinned ? 'no Indeed ratings' : null, unknown };
+  if (company.rating_overall !== null && company.rating_overall < overallMin)
+    return { problem: `Indeed rating ${company.rating_overall} < ${overallMin}`, unknown: false };
+  if (company.rating_wlb !== null && company.rating_wlb < wlbMin)
+    return { problem: `Indeed work-life balance ${company.rating_wlb} < ${wlbMin}`, unknown: false };
+  const unknown = company.rating_overall === null || company.rating_wlb === null;
+  return { problem: unknown && required && !company.pinned ? 'no Indeed ratings' : null, unknown };
 }
 
 /**
@@ -160,11 +164,11 @@ function ratingCheck(cfg: Config, co: CompanyRow): { problem: string | null; unk
  */
 function payCheck(
   cfg: Config,
-  co: CompanyRow,
+  company: CompanyRow,
   salaryText: string | null,
 ): { problem: string | null; unverified: boolean } {
   const floor = cfg.filters.salary_floor_lpa;
-  const note = manualPayLpa(cfg, co.name);
+  const note = manualPayLpa(cfg, company.name);
   if (note !== null)
     return {
       problem: note < floor ? `2-year pay ${note} LPA (my note) is under ${floor} LPA` : null,
@@ -176,8 +180,11 @@ function payCheck(
       problem: posted < floor ? `posted pay up to ${posted} LPA is under ${floor} LPA` : null,
       unverified: false,
     };
-  if (co.salary_avg_lpa !== null && co.salary_avg_lpa < floor)
-    return { problem: `Indeed all-levels average ${co.salary_avg_lpa} LPA is under ${floor} LPA`, unverified: false };
+  if (company.salary_avg_lpa !== null && company.salary_avg_lpa < floor)
+    return {
+      problem: `Indeed all-levels average ${company.salary_avg_lpa} LPA is under ${floor} LPA`,
+      unverified: false,
+    };
   return { problem: null, unverified: true };
 }
 
@@ -185,8 +192,8 @@ function payCheck(
  * Company-level rules, usable before any JD is fetched.
  * shortcut: a posting with a published salary above the floor is still skipped when the company average is below it; rare on Indeed India.
  */
-export const companyProblem = (cfg: Config, co: CompanyRow): string | null =>
-  typeProblem(cfg, co) ?? ratingCheck(cfg, co).problem ?? payCheck(cfg, co, null).problem;
+export const companyProblem = (cfg: Config, company: CompanyRow): string | null =>
+  typeProblem(cfg, company) ?? ratingCheck(cfg, company).problem ?? payCheck(cfg, company, null).problem;
 
 export interface Verdict {
   pass: boolean;
@@ -194,21 +201,22 @@ export interface Verdict {
   flags: string[];
 }
 
-function evaluate(cfg: Config, job: JobRow, co: CompanyRow, now = new Date()): Verdict {
+function evaluate(cfg: Config, job: JobRow, company: CompanyRow, now = new Date()): Verdict {
   const flags: string[] = [];
   const fail = (reason: string): Verdict => ({ pass: false, reason, flags });
   if (isExcluded(cfg, job.company)) return fail('excluded company');
-  const problem = typeProblem(cfg, co) ?? titleProblem(job.title) ?? locationProblem(cfg, job.location, job.jd_text);
+  const problem =
+    typeProblem(cfg, company) ?? titleProblem(job.title) ?? locationProblem(cfg, job.location, job.jd_text);
   if (problem) return fail(problem);
-  const type = companyType(cfg, co);
+  const type = companyType(cfg, company);
   if (type && type !== 'mnc') flags.push(type.replace('_', ' '));
   const years = yearsProblem(cfg, job.jd_text, now);
   if (years === FRESHER_ROLE) flags.push('fresher-level JD');
   else if (years) return fail(years);
-  const pay = payCheck(cfg, co, job.salary_text);
+  const pay = payCheck(cfg, company, job.salary_text);
   if (pay.problem) return fail(pay.problem);
   if (pay.unverified) flags.push('salary unverified');
-  const ratings = ratingCheck(cfg, co);
+  const ratings = ratingCheck(cfg, company);
   if (ratings.problem) return fail(ratings.problem);
   if (ratings.unknown) flags.push('ratings unknown');
   if (job.remote) flags.push('remote');
@@ -226,12 +234,12 @@ export function runGate(cfg: Config, db: DatabaseSync, now = new Date()): GateRe
   const report: GateReport = { candidates: 0, filtered: {}, waiting: 0 };
   const update = db.prepare('UPDATE jobs SET status = ?, reason = ?, flags = ?, updated_at = ? WHERE id = ?');
   for (const job of jobsWithStatus(db, 'new')) {
-    const co = getCompany(db, job.company_key);
-    if (!co?.checked_at) {
+    const company = getCompany(db, job.company_key);
+    if (!company?.checked_at) {
       report.waiting++;
       continue;
     }
-    const verdict = evaluate(cfg, job, co, now);
+    const verdict = evaluate(cfg, job, company, now);
     update.run(
       verdict.pass ? 'candidate' : 'filtered',
       verdict.reason,

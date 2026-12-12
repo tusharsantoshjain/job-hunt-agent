@@ -11,18 +11,17 @@ import {
   backupDb,
   buildPlan,
   companiesDueStep,
-  doctorIssues,
   fitStep,
   gateStep,
   hitsStep,
   ingestStep,
   jdStep,
   markCareers,
-  note,
-  paths,
   recentlySynced,
   reportStep,
 } from '../src/steps.ts';
+import { doctorIssues } from '../src/doctor.ts';
+import { note, paths } from '../src/files.ts';
 import { fit, memDb, NOW, posting, testConfig, twoCandidates } from './helpers.ts';
 
 test('buildPlan rotates careers pages, oldest first, only after markCareers', () => {
