@@ -12,11 +12,28 @@ mkdir -p $D && cat > $D/search-01.json <<'JHA_EOF'
 JHA_EOF
 ```
 
+## Indeed limits: browser fallback
+The Indeed connector has a per-account call limit ("Rate limit exceeded ... Try again in N seconds"). On that error, wait the N seconds once (`sleep N` in the shell) and retry the call. If it fails again, the connector is done for tonight: note it with `bin/jha note "indeed: rate limited at <step>, browser fallback"` and stop calling that tool. Then:
+- **search_jobs**: skip the remaining Indeed searches. Indeed's own search page sits behind a bot check, so there is no browser fallback; the other sources cover the night.
+- **get_job_details**: open the hit's `url` (from `bin/jha hits`) in the built-in browser. Read the description with `javascript_tool`: `(document.body.innerText.split('Full job description')[1]||'').split('Company and salary information')[0]`. Keep the role, responsibilities, requirements and experience lines; drop the company's About text and legal boilerplate. Save it as `$D/details-<externalId>.md` in the connector's format, the other fields copied from the hit:
+  ```
+  ### <title>
+  **Job Id:** <externalId>
+  **Company:** <company>
+  **Location:** <location>
+  **Posted on:** <postedAt from the search file, or the page's date>
+  **View Job URL:** <url>
+  **Compensation:** <pay line if the page shows one, else N/A>
+  <description>
+  ```
+- **get_company_data**: open `https://<Indeed site for search.country, in.indeed.com for IN>/cmp/<Company-Name-With-Dashes>` (Indeed's search page is blocked, so guess the slug from the name; a 404 or another company means write only `name`). Take employees ("Company size"), HQ and description from the page; `ratingOverall` and `ratingWlb` ("Work-life balance") from `<page>/reviews`; `salaryAvgLpa` from the "Average salary" on `<page>/salaries/Software-Engineer` (India, yearly; missing is null). The browser ratings are company-wide, not India-only: use them as shown.
+A page with a sign-in wall or bot check is skipped like any other source. Use the browser only for these Indeed pages; never to call Indeed's APIs.
+
 ## 1. Plan
 `bin/jha plan`. Read `data/run/plan.json`: `day`, `my_years`, `searches`, `web`, `careers`, `max_age_days`.
 
 ## 2. Indeed searches
-For each entry in `searches`, call Indeed `search_jobs` with its `search`, `location` and `country_code`, and `job_type: "fulltime"`. Save each result as `$D/search-NN.json` (01, 02, ...).
+For each entry in `searches` (until the connector's limit, see "Indeed limits"), call Indeed `search_jobs` with its `search`, `location` and `country_code`, and `job_type: "fulltime"`. Save each result as `$D/search-NN.json` (01, 02, ...).
 
 ## 2b. Naukri, LinkedIn Jobs, Wellfound, Instahyre (browser)
 These sites block the cloud fetcher but open in the built-in browser without signing in. Never sign in, never click Apply or Save, and do not interact beyond reading. For each entry in `web`, open its `url` in one browser tab (`preview_start` once, then `navigate`), wait 2 seconds, and read the cards with `javascript_tool`:
@@ -35,7 +52,7 @@ Run `bin/jha ats`. It prints one entry per board: `company`, `page`, `scriptFile
 If a script throws (a 404 means the board token is wrong, or the company moved to another system) or times out, note the board and continue. Do not edit the script or fetch the API another way.
 
 ## 3. Company facts (before details: a company that fails saves every JD fetch for it)
-`bin/jha companies-due` prints up to 25 names (the rest wait for the next night). For each, call Indeed `get_company_data` with `jobTitle: "Software Engineer"`, location `{ "country": "<search.country from config/config.json>", "usState": null, "usStateCode": null, "usCity": null }`, all three knowledge categories on. Build one object per company and write the array to `data/inbox/companies-<day>.json`, then `bin/jha companies-ingest` on it:
+`bin/jha companies-due` prints up to 25 names (the rest wait for the next night). For each, call Indeed `get_company_data` (browser fallback when limited, see "Indeed limits") with `jobTitle: "Software Engineer"`, location `{ "country": "<search.country from config/config.json>", "usState": null, "usStateCode": null, "usCity": null }`, all three knowledge categories on. Build one object per company and write the array to `data/inbox/companies-<day>.json`, then `bin/jha companies-ingest` on it:
 `{ "name": "<as printed>", "hqCountry": "<ISO-2 of the global HQ>", "employees": "<employees label>", "listed": true|false|null, "tier": "Product MNC"|"GCC / bank"|"Enterprise MNC"|null, "ratingOverall": n|null, "ratingWlb": n|null, "salaryAvgLpa": <averageSalary / 100000, 1 decimal>|null, "pageUrl": "<companyPageUrl>", "businessModel": "product"|"services"|null, "fundingStage": "seed"|"a"|"b"|"c"|"d+"|"listed"|"bootstrapped"|null }`
 - hqCountry from the address or description; if unclear, one web search "<company> headquarters"; still unclear is null.
 - listed only when the description or one search says so, else null.
@@ -47,8 +64,8 @@ If a script throws (a 404 means the board token is wrong, or the company moved t
 
 ## 4. Details
 Run `bin/jha hits $D --final` again: companies that failed, and cards asking more years than `my_years`, are now skipped. At most 40 details per run; the rest are picked up next run.
-- Indeed hits: call `get_job_details` with the `externalId` and save the result as `$D/details-<externalId>.md`. Then `bin/jha ingest $D`.
-- Browser hits (`url` set): open the url in the browser and read the description: Naukri `document.querySelector('[class*="job-desc"]')?.innerText`, LinkedIn `document.querySelector('.show-more-less-html__markup')?.innerText`, otherwise `get_page_text`. Build a posting `{ "source", "url", "company", "title", "location", "postedAt", "jdText": "<the job description section: role, responsibilities, requirements, experience>", "salaryText": "<salary line if shown, else null>", "remote": false }` from the page. Write all of them to `data/inbox/web-<day>.json` and run `bin/jha ingest data/inbox/web-<day>.json`.
+- Indeed hits (`externalId` set): call `get_job_details` with the `externalId` and save the result as `$D/details-<externalId>.md` (browser fallback when limited, see "Indeed limits"). Then `bin/jha ingest $D`.
+- Other hits (no `externalId`): open the url in the browser and read the description: Naukri `document.querySelector('[class*="job-desc"]')?.innerText`, LinkedIn `document.querySelector('.show-more-less-html__markup')?.innerText`, otherwise `get_page_text`. Build a posting `{ "source", "url", "company", "title", "location", "postedAt", "jdText": "<the job description section: role, responsibilities, requirements, experience>", "salaryText": "<salary line if shown, else null>", "remote": false }` from the page. Write all of them to `data/inbox/web-<day>.json` and run `bin/jha ingest data/inbox/web-<day>.json`.
 
 ## 5. Careers pages
 For each entry in `careers`, open the URL in the browser (or a web search `site:<domain> software engineer India` when the page lists no jobs). Use the site's own search or filters for India and engineering when it has them; never sign in. Keep India or India-open remote engineering roles posted within `max_age_days`, or undated. For each one, fetch the posting and add an object to `data/inbox/careers-<day>.json`:

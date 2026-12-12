@@ -65,11 +65,11 @@ async function main(argv: string[]) {
     }
     case 'hits': {
       const r = hitsStep(cfg, db, args[0], args.includes('--final'));
-      // Indeed short links change on every call, so Indeed hits are listed by job id only.
+      // Indeed hits carry their job id for get_job_details and their link for the browser fallback.
       const keep = r.keep.map((h) => ({
         source: h.source,
         externalId: h.externalId,
-        url: h.source === 'indeed' ? undefined : h.url,
+        url: h.url,
         company: h.company,
         title: h.title,
         location: h.location,

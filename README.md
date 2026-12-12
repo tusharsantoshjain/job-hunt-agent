@@ -142,7 +142,7 @@ The example config is tuned for an engineer with about 2 years of experience loo
 The Indeed connector, the fit judge and the board scripts work for any country. The skills ask Indeed for company data in `search.country`.
 
 ## Spike (step 0), 29 Oct 2026
-From Cowork: Indeed (`search_jobs`, `get_job_details`, `get_company_data`), Google Sheets and Gmail all work. Indeed short URLs change per call, so dedupe uses company/title/city plus the JD text. Some "Software Engineer II" posts ask 6+ years, so the gate reads the JD, not just the title. From launchd + `claude -p` on the Mac, connectors did not load: hence the Cowork scheduled task.
+From Cowork: Indeed (`search_jobs`, `get_job_details`, `get_company_data`), Google Sheets and Gmail all work. The Indeed connector has a per-account call limit; when it runs out, the nightly skill reads job details and company facts from Indeed's own pages in the built-in browser instead (Indeed's search page has a bot check, so searches just stop for the night). Indeed short URLs change per call, so dedupe uses company/title/city plus the JD text. Some "Software Engineer II" posts ask 6+ years, so the gate reads the JD, not just the title. From launchd + `claude -p` on the Mac, connectors did not load: hence the Cowork scheduled task.
 
 ## Setup
 ```
