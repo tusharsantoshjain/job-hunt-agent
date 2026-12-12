@@ -8,8 +8,8 @@ import { memDb, NOW, testConfig } from './helpers.ts';
 
 // The scripts run in a browser; Node gets a minimal DOMParser (strip tags, then decode entities, like textContent).
 (globalThis as any).DOMParser = class {
-  parseFromString(s: string) {
-    const text = s
+  parseFromString(html: string) {
+    const text = html
       .replace(/<[^>]+>/g, '')
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
@@ -19,106 +19,109 @@ import { memDb, NOW, testConfig } from './helpers.ts';
   }
 };
 
-async function run(
+async function runBoardScript(
   script: string,
   routes: Record<string, unknown>,
   calls: { url: string; body?: string }[] = [],
 ): Promise<RawPosting[]> {
-  (globalThis as any).fetch = async (url: string, init?: { body?: string }) => {
-    calls.push({ url, body: init?.body });
-    const hit = Object.entries(routes).find(([prefix]) => url.startsWith(prefix));
-    return hit
-      ? { ok: true, status: 200, json: async () => hit[1] }
+  (globalThis as any).fetch = async (url: string, options?: { body?: string }) => {
+    calls.push({ url, body: options?.body });
+    const route = Object.entries(routes).find(([prefix]) => url.startsWith(prefix));
+    return route
+      ? { ok: true, status: 200, json: async () => route[1] }
       : { ok: false, status: 404, json: async () => ({}) };
   };
   return JSON.parse(await (0, eval)(script));
 }
 
-const days = (n: number) => new Date(NOW.getTime() - n * 86_400_000).toISOString();
-const JD = 'We need 2-4 years of Java and Spring Boot. '.repeat(10);
+const daysAgo = (dayCount: number) => new Date(NOW.getTime() - dayCount * 86_400_000).toISOString();
+const JOB_DESCRIPTION = 'We need 2-4 years of Java and Spring Boot. '.repeat(10);
 
 test('greenhouse: keeps new, recent, mid-level jobs in my places; canonical link; HTML decoded', async () => {
   const cfg = testConfig();
-  const b: AtsBoard = { company: 'Acme', ats: 'greenhouse', board: 'acme' };
-  const job = (id: number, title: string, loc: string, age = 2) => ({
+  const acmeBoard: AtsBoard = { company: 'Acme', ats: 'greenhouse', board: 'acme' };
+  const greenhouseJob = (id: number, title: string, locationName: string, ageInDays = 2) => ({
     id,
     title,
-    location: { name: loc },
-    first_published: days(age),
-    content: `&lt;p&gt;${JD}&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Kafka &amp;amp; AWS&lt;/li&gt;&lt;/ul&gt;`,
+    location: { name: locationName },
+    first_published: daysAgo(ageInDays),
+    content: `&lt;p&gt;${JOB_DESCRIPTION}&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Kafka &amp;amp; AWS&lt;/li&gt;&lt;/ul&gt;`,
   });
-  const out = await run(boardScript(cfg, b, ['https://boards.greenhouse.io/acme/jobs/5'], NOW), {
-    'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true': {
-      jobs: [
-        job(1, 'Software Engineer II', 'Bengaluru, India'),
-        job(2, 'Senior Software Engineer', 'Bengaluru, India'),
-        job(3, 'Software Engineer', 'London, UK'),
-        job(4, 'Software Engineer', 'Pune', 90),
-        job(5, 'Backend Engineer', 'Hyderabad'),
-        job(6, 'Product Designer', 'Pune'),
-      ],
+  const postings = await runBoardScript(
+    boardScript(cfg, acmeBoard, ['https://boards.greenhouse.io/acme/jobs/5'], NOW),
+    {
+      'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true': {
+        jobs: [
+          greenhouseJob(1, 'Software Engineer II', 'Bengaluru, India'),
+          greenhouseJob(2, 'Senior Software Engineer', 'Bengaluru, India'),
+          greenhouseJob(3, 'Software Engineer', 'London, UK'),
+          greenhouseJob(4, 'Software Engineer', 'Pune', 90),
+          greenhouseJob(5, 'Backend Engineer', 'Hyderabad'),
+          greenhouseJob(6, 'Product Designer', 'Pune'),
+        ],
+      },
     },
-  });
+  );
   assert.deepEqual(
-    out.map((p) => p.url),
+    postings.map((posting) => posting.url),
     ['https://boards.greenhouse.io/acme/jobs/1'],
   );
-  assert.equal(out[0]!.company, 'Acme');
-  assert.equal(out[0]!.source, 'greenhouse');
-  assert.doesNotMatch(out[0]!.jdText, /<|&lt;/);
-  assert.match(out[0]!.jdText, /Kafka & AWS/);
+  assert.equal(postings[0]!.company, 'Acme');
+  assert.equal(postings[0]!.source, 'greenhouse');
+  assert.doesNotMatch(postings[0]!.jdText, /<|&lt;/);
+  assert.match(postings[0]!.jdText, /Kafka & AWS/);
   const db = memDb();
-  assert.equal(ingestPostings(cfg, db, out, NOW).added, 1);
+  assert.equal(ingestPostings(cfg, db, postings, NOW).added, 1);
 });
 
-test('lever: remote roles, posted salary, lists folded into the JD', async () => {
+test('lever: remote roles, posted salary, lists folded into the JOB_DESCRIPTION', async () => {
   const cfg = testConfig();
-  const out = await run(boardScript(cfg, { company: 'Beta', ats: 'lever', board: 'beta' }, [], NOW), {
+  const postings = await runBoardScript(boardScript(cfg, { company: 'Beta', ats: 'lever', board: 'beta' }, [], NOW), {
     'https://api.lever.co/v0/postings/beta?mode=json': [
       {
         text: 'Full Stack Engineer',
         hostedUrl: 'https://jobs.lever.co/beta/a1',
-        createdAt: Date.parse(days(3)),
+        createdAt: Date.parse(daysAgo(3)),
         workplaceType: 'remote',
         categories: { location: 'India' },
-        descriptionPlain: JD,
+        descriptionPlain: JOB_DESCRIPTION,
         lists: [{ text: 'Requirements', content: '<li>Node.js</li><li>Angular</li>' }],
         salaryRange: { min: 1500000, max: 2200000, currency: 'INR', interval: 'per-year-salary' },
       },
       {
         text: 'Staff Engineer',
         hostedUrl: 'https://jobs.lever.co/beta/a2',
-        createdAt: Date.parse(days(3)),
+        createdAt: Date.parse(daysAgo(3)),
         categories: { location: 'Pune' },
-        descriptionPlain: JD,
+        descriptionPlain: JOB_DESCRIPTION,
       },
       {
         text: 'Software Engineer',
         hostedUrl: 'https://jobs.lever.co/beta/a3',
-        createdAt: Date.parse(days(3)),
+        createdAt: Date.parse(daysAgo(3)),
         workplaceType: 'remote',
         categories: { location: 'Indiana' }, // not India
-        descriptionPlain: JD,
+        descriptionPlain: JOB_DESCRIPTION,
       },
     ],
   });
-  assert.equal(out.length, 1);
-  assert.equal(out[0]!.remote, true);
-  assert.match(out[0]!.jdText, /Requirements\nNode\.js/);
-  assert.equal(out[0]!.salaryText, '1500000-2200000 INR per-year-salary');
+  assert.equal(postings.length, 1);
+  assert.equal(postings[0]!.remote, true);
+  assert.match(postings[0]!.jdText, /Requirements\nNode\.js/);
+  assert.equal(postings[0]!.salaryText, '1500000-2200000 INR per-year-salary');
 });
 
 test('workday: searches each query, decides "N Locations" on the details, skips senior titles', async () => {
-  const cfg = testConfig((c) => {
-    c.search.queries = ['Software Engineer'];
+  const cfg = testConfig((rawConfig) => {
+    rawConfig.search.queries = ['Software Engineer'];
   });
   const board = 'https://acme.wd5.myworkdayjobs.com/en-US/AcmeCareers';
   const calls: { url: string; body?: string }[] = [];
-  const api = 'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/AcmeCareers';
-  const out = await run(
+  const workdayApi = 'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/AcmeCareers';
+  const postings = await runBoardScript(
     boardScript(cfg, { company: 'Acme', ats: 'workday', board }, [], NOW),
     {
-      [`${api}/jobs`]: {
+      [`${workdayApi}/jobs`]: {
         total: 3,
         jobPostings: [
           {
@@ -147,25 +150,25 @@ test('workday: searches each query, decides "N Locations" on the details, skips 
           },
         ],
       },
-      [`${api}/job/Hyderabad/SE_R1`]: {
+      [`${workdayApi}/job/Hyderabad/SE_R1`]: {
         jobPostingInfo: {
           title: 'Software Engineer',
           location: 'Hyderabad, India',
           additionalLocations: ['Austin, TX'],
           startDate: '2026-10-26',
-          jobDescription: `<p>${JD}</p>`,
+          jobDescription: `<p>${JOB_DESCRIPTION}</p>`,
         },
       },
     },
     calls,
   );
   assert.deepEqual(
-    out.map((p) => p.url),
+    postings.map((posting) => posting.url),
     ['https://acme.wd5.myworkdayjobs.com/AcmeCareers/job/Hyderabad/SE_R1'],
   );
-  assert.equal(out[0]!.postedAt, '2026-10-26');
+  assert.equal(postings[0]!.postedAt, '2026-10-26');
   assert.equal(JSON.parse(calls[0]!.body!).searchText, 'Software Engineer Bengaluru');
-  assert.equal(calls.filter((c) => /SE_R3|SE_R4/.test(c.url)).length, 0); // no details call for filtered jobs
+  assert.equal(calls.filter((call) => /SE_R3|SE_R4/.test(call.url)).length, 0); // no details call for filtered jobs
 });
 
 test('workdayParts, boards in the plan, and config validation', () => {
@@ -175,16 +178,16 @@ test('workdayParts, boards in the plan, and config validation', () => {
     site: 'NVIDIAExternalCareerSite',
   });
   assert.equal(workdayParts('https://example.com/careers'), null);
-  const cfg = testConfig((c) => {
-    c.search.ats_boards = [{ company: 'Acme', ats: 'greenhouse', board: 'acme' }];
+  const cfg = testConfig((rawConfig) => {
+    rawConfig.search.ats_boards = [{ company: 'Acme', ats: 'greenhouse', board: 'acme' }];
   });
   const plan = atsPlan(cfg, memDb(), NOW);
   assert.equal(plan[0]!.page, 'https://boards-api.greenhouse.io/v1/boards/acme/jobs');
   assert.match(plan[0]!.script, /^\(async function readBoard\(/);
-  const bad = JSON.parse(JSON.stringify(testConfig()));
-  bad.search.ats_boards = [
+  const invalidConfig = JSON.parse(JSON.stringify(testConfig()));
+  invalidConfig.search.ats_boards = [
     { company: 'X', ats: 'workday', board: 'https://example.com/jobs' },
     { company: 'Y', ats: 'taleo', board: 'y' },
   ];
-  assert.throws(() => parseConfig(bad), /ats_boards\[0\][\s\S]*ats_boards\[1\]/);
+  assert.throws(() => parseConfig(invalidConfig), /ats_boards\[0\][\s\S]*ats_boards\[1\]/);
 });

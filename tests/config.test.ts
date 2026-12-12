@@ -4,16 +4,16 @@ import { parseConfig } from '../src/config.ts';
 import { testConfig } from './helpers.ts';
 
 test('parseConfig rejects bad values with every problem listed', () => {
-  const raw = (over: (c: any) => void) => {
-    const c = JSON.parse(JSON.stringify(testConfig()));
-    over(c);
-    return c;
+  const configWith = (editConfig: (rawConfig: any) => void) => {
+    const rawConfig = JSON.parse(JSON.stringify(testConfig()));
+    editConfig(rawConfig);
+    return rawConfig;
   };
   assert.throws(
     () =>
       parseConfig(
-        raw((c) => {
-          c.search.queries = ['ok', ''];
+        configWith((rawConfig) => {
+          rawConfig.search.queries = ['ok', ''];
         }),
       ),
     /search.queries/,
@@ -21,8 +21,8 @@ test('parseConfig rejects bad values with every problem listed', () => {
   assert.throws(
     () =>
       parseConfig(
-        raw((c) => {
-          c.filters.experience_since = '2024-13';
+        configWith((rawConfig) => {
+          rawConfig.filters.experience_since = '2024-13';
         }),
       ),
     /experience_since/,
@@ -30,9 +30,9 @@ test('parseConfig rejects bad values with every problem listed', () => {
   assert.throws(
     () =>
       parseConfig(
-        raw((c) => {
-          c.fit.min_score = 170;
-          c.fit.max_matches_per_night = 0;
+        configWith((rawConfig) => {
+          rawConfig.fit.min_score = 170;
+          rawConfig.fit.max_matches_per_night = 0;
         }),
       ),
     /min_score[\s\S]*max_matches_per_night/,
@@ -40,8 +40,8 @@ test('parseConfig rejects bad values with every problem listed', () => {
   assert.throws(
     () =>
       parseConfig(
-        raw((c) => {
-          c.web = [{ source: 'x', url: 'http://no-q', terms: [] }];
+        configWith((rawConfig) => {
+          rawConfig.web = [{ source: 'x', url: 'http://no-q', terms: [] }];
         }),
       ),
     /web\[0\]/,
@@ -49,8 +49,8 @@ test('parseConfig rejects bad values with every problem listed', () => {
   assert.throws(
     () =>
       parseConfig(
-        raw((c) => {
-          c.search.cities.push('Chennai');
+        configWith((rawConfig) => {
+          rawConfig.search.cities.push('Chennai');
         }),
       ),
     /web\[0\] \(naukri\) has no spelling for "Chennai"/,
@@ -58,8 +58,8 @@ test('parseConfig rejects bad values with every problem listed', () => {
   assert.throws(
     () =>
       parseConfig(
-        raw((c) => {
-          c.search.country = 'India';
+        configWith((rawConfig) => {
+          rawConfig.search.country = 'India';
         }),
       ),
     /search.country/,
@@ -67,12 +67,12 @@ test('parseConfig rejects bad values with every problem listed', () => {
   assert.throws(
     () =>
       parseConfig(
-        raw((c) => {
-          delete c.sheet.first_data_row;
-          delete c.sheet.tiers;
+        configWith((rawConfig) => {
+          delete rawConfig.sheet.first_data_row;
+          delete rawConfig.sheet.tiers;
         }),
       ),
     /first_data_row[\s\S]*tiers/,
   );
-  assert.doesNotThrow(() => parseConfig(raw(() => {})));
+  assert.doesNotThrow(() => parseConfig(configWith(() => {})));
 });

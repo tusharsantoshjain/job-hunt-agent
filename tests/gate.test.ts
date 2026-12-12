@@ -5,8 +5,8 @@ import { locationProblem, runGate, salaryMaxLpa, titleProblem, yearsProblem } fr
 import { ingestPostings } from '../src/ingest.ts';
 import { memDb, NOW, posting, testConfig } from './helpers.ts';
 
-async function setup(over?: (c: Record<string, any>) => void) {
-  const cfg = testConfig(over);
+async function setup(editConfig?: (rawConfig: Record<string, any>) => void) {
+  const cfg = testConfig(editConfig);
   const db = memDb();
   ingestPostings(
     cfg,
@@ -27,17 +27,17 @@ async function setup(over?: (c: Record<string, any>) => void) {
     ],
     NOW,
   );
-  const big = { hqCountry: 'GB', employees: '10,000+', ratingOverall: 4, ratingWlb: 4 };
+  const largeCompany = { hqCountry: 'GB', employees: '10,000+', ratingOverall: 4, ratingWlb: 4 };
   upsertCompanies(
     cfg,
     db,
     [
-      { name: 'Telstra', ...big, hqCountry: 'AU' },
-      { name: 'Tesco', ...big, salaryAvgLpa: 20 },
-      { name: 'Nagarro', ...big, hqCountry: 'DE' },
-      { name: 'LowPay', ...big, salaryAvgLpa: 9 },
-      { name: 'GrumpyCo', ...big, ratingWlb: 3.1 },
-      { name: 'PostedPay', ...big },
+      { name: 'Telstra', ...largeCompany, hqCountry: 'AU' },
+      { name: 'Tesco', ...largeCompany, salaryAvgLpa: 20 },
+      { name: 'Nagarro', ...largeCompany, hqCountry: 'DE' },
+      { name: 'LowPay', ...largeCompany, salaryAvgLpa: 9 },
+      { name: 'GrumpyCo', ...largeCompany, ratingWlb: 3.1 },
+      { name: 'PostedPay', ...largeCompany },
     ],
     NOW,
   );
@@ -109,8 +109,8 @@ test('locationProblem: cities, remote open to India, US-only remote', () => {
   );
   assert.match(
     locationProblem(
-      testConfig((c) => {
-        c.search.include_remote = false;
+      testConfig((rawConfig) => {
+        rawConfig.search.include_remote = false;
       }),
       'Remote',
       '',
@@ -129,14 +129,14 @@ test('salaryMaxLpa', () => {
 
 test('runGate applies every rule and leaves uncached companies for later', async () => {
   const { cfg, db } = await setup();
-  const r = runGate(cfg, db, NOW);
-  assert.equal(r.candidates, 2);
-  assert.equal(r.waiting, 1);
+  const gateReport = runGate(cfg, db, NOW);
+  assert.equal(gateReport.candidates, 2);
+  assert.equal(gateReport.waiting, 1);
   const rows = Object.fromEntries(
     db
       .prepare('SELECT company, status, reason, flags FROM jobs')
       .all()
-      .map((x: any) => [x.company, x]),
+      .map((job: any) => [job.company, job]),
   );
   assert.equal(rows.Telstra.reason, 'asks 6+ years (I have 2)');
   assert.equal(rows.Tesco.status, 'candidate');
@@ -175,7 +175,7 @@ test('runGate accepts wanted non-MNC types and flags them; others are filtered',
     ],
     NOW,
   );
-  const good = { ratingOverall: 4, ratingWlb: 4, salaryAvgLpa: 20 };
+  const goodRatingsAndPay = { ratingOverall: 4, ratingWlb: 4, salaryAvgLpa: 20 };
   upsertCompanies(
     cfg,
     db,
@@ -186,7 +186,7 @@ test('runGate accepts wanted non-MNC types and flags them; others are filtered',
         employees: '1,001 to 5,000',
         businessModel: 'product',
         fundingStage: 'd+',
-        ...good,
+        ...goodRatingsAndPay,
       },
       {
         name: 'Tinyco',
@@ -194,9 +194,16 @@ test('runGate accepts wanted non-MNC types and flags them; others are filtered',
         employees: '11 to 50',
         businessModel: 'product',
         fundingStage: 'seed',
-        ...good,
+        ...goodRatingsAndPay,
       },
-      { name: 'Outsourceco', hqCountry: 'IN', employees: '10,000+', listed: true, businessModel: 'services', ...good },
+      {
+        name: 'Outsourceco',
+        hqCountry: 'IN',
+        employees: '10,000+',
+        listed: true,
+        businessModel: 'services',
+        ...goodRatingsAndPay,
+      },
     ],
     NOW,
   );
@@ -205,7 +212,7 @@ test('runGate accepts wanted non-MNC types and flags them; others are filtered',
     db
       .prepare('SELECT company, status, reason, flags FROM jobs')
       .all()
-      .map((x: any) => [x.company, x]),
+      .map((job: any) => [job.company, job]),
   );
   assert.equal(rows.Razorpay.status, 'candidate');
   assert.deepEqual(JSON.parse(rows.Razorpay.flags), ['indian product', 'salary unverified']);
@@ -214,9 +221,9 @@ test('runGate accepts wanted non-MNC types and flags them; others are filtered',
 });
 
 test('company_types ["any"] lets a company of unknown type through, without a type flag', async () => {
-  const run = async (types: string[]) => {
-    const cfg = testConfig((c) => {
-      c.filters.company_types = types;
+  const gateUnknownTypeJob = async (types: string[]) => {
+    const cfg = testConfig((rawConfig) => {
+      rawConfig.filters.company_types = types;
     });
     const db = memDb();
     ingestPostings(cfg, db, [posting({ company: 'Mystery', jdText: 'Mystery 2+ years. '.repeat(20) })], NOW);
@@ -228,8 +235,8 @@ test('company_types ["any"] lets a company of unknown type through, without a ty
       flags: string;
     };
   };
-  assert.equal((await run(['mnc'])).reason, 'company type unknown');
-  const open = await run(['any']);
-  assert.equal(open.status, 'candidate');
-  assert.deepEqual(JSON.parse(open.flags), ['salary unverified']);
+  assert.equal((await gateUnknownTypeJob(['mnc'])).reason, 'company type unknown');
+  const anyTypeResult = await gateUnknownTypeJob(['any']);
+  assert.equal(anyTypeResult.status, 'candidate');
+  assert.deepEqual(JSON.parse(anyTypeResult.flags), ['salary unverified']);
 });

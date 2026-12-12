@@ -26,26 +26,38 @@ import {
 import { fit, memDb, NOW, posting, testConfig, twoCandidates } from './helpers.ts';
 
 test('buildPlan rotates careers pages, oldest first, only after markCareers', () => {
-  const cfg = testConfig((c) => {
-    c.search.careers_pages = { A: 'https://a', B: 'https://b', C: 'https://c' };
-    c.search.careers_pages_per_night = 2;
+  const cfg = testConfig((rawConfig) => {
+    rawConfig.search.careers_pages = { A: 'https://a', B: 'https://b', C: 'https://c' };
+    rawConfig.search.careers_pages_per_night = 2;
   });
-  const p = buildPlan(cfg, NOW);
-  assert.equal(p.searches.length, cfg.search.queries.length * (cfg.search.cities.length + 1));
+  const plan = buildPlan(cfg, NOW);
+  assert.equal(plan.searches.length, cfg.search.queries.length * (cfg.search.cities.length + 1));
   assert.deepEqual(
-    p.careers.map((c) => c.company),
+    plan.careers.map((careerPage) => careerPage.company),
     ['A', 'B'],
   );
-  assert.equal(p.my_years, 2);
-  assert.ok(p.web.some((w) => w.url === 'https://www.naukri.com/software-engineer-jobs-in-bengaluru?experience=2'));
-  assert.ok(p.web.some((w) => w.url.includes('instahyre.com/search-jobs/?skills=Node.js&locations=Gurgaon&years=2')));
-  assert.ok(p.web.some((w) => w.url.endsWith('query=software%20engineer&locations=Pune&experienceRanges=2~2')));
+  assert.equal(plan.my_years, 2);
+  assert.ok(
+    plan.web.some(
+      (webSearch) => webSearch.url === 'https://www.naukri.com/software-engineer-jobs-in-bengaluru?experience=2',
+    ),
+  );
+  assert.ok(
+    plan.web.some((webSearch) =>
+      webSearch.url.includes('instahyre.com/search-jobs/?skills=Node.js&locations=Gurgaon&years=2'),
+    ),
+  );
+  assert.ok(
+    plan.web.some((webSearch) =>
+      webSearch.url.endsWith('query=software%20engineer&locations=Pune&experienceRanges=2~2'),
+    ),
+  );
   assert.deepEqual(
-    buildPlan(cfg, NOW).careers.map((c) => c.company),
+    buildPlan(cfg, NOW).careers.map((careerPage) => careerPage.company),
     ['A', 'B'],
   );
   markCareers(cfg, ['A', 'B'], NOW);
-  assert.deepEqual(buildPlan(cfg, NOW).careers.map((c) => c.company)[0], 'C');
+  assert.deepEqual(buildPlan(cfg, NOW).careers.map((careerPage) => careerPage.company)[0], 'C');
 });
 
 test('a run that goes past midnight keeps the plan day for its notes and report', async () => {
@@ -57,9 +69,9 @@ test('a run that goes past midnight keeps the plan day for its notes and report'
   note(cfg, 'gate: after midnight', afterMidnight);
   note(cfg, 'plan again: keeps the earlier lines', evening);
   buildPlan(cfg, evening);
-  const r = reportStep(cfg, db, afterMidnight);
-  assert.ok(r.file.endsWith('2026-10-29.md'));
-  assert.match(r.report, /before midnight[\s\S]*after midnight/);
+  const reportResult = reportStep(cfg, db, afterMidnight);
+  assert.ok(reportResult.file.endsWith('2026-10-29.md'));
+  assert.match(reportResult.report, /before midnight[\s\S]*after midnight/);
   // Next evening the old plan no longer decides the day.
   assert.ok(reportStep(cfg, db, new Date('2026-10-30T17:10:00Z')).file.endsWith('2026-10-30.md'));
 });
@@ -69,20 +81,20 @@ test('run steps: plan, gate, fit, report', async () => {
   db.exec("UPDATE jobs SET status = 'new'");
   buildPlan(cfg, NOW);
   note(cfg, 'scout: 2 new postings', NOW);
-  const g = gateStep(cfg, db, NOW);
-  assert.equal(g.toJudge, 2);
-  const cands = JSON.parse(readFileSync(g.candidatesFile, 'utf8')) as { jobId: number }[];
-  writeFileSync(join(paths(cfg).run, 'fit-reviewed-1.json'), JSON.stringify([fit(cands[0]!.jobId, 82)]));
-  const f = fitStep(cfg, db, NOW);
-  assert.equal(f.match, 1);
-  assert.equal(f.unscored, 1);
-  const r = reportStep(cfg, db, NOW);
-  assert.ok(existsSync(r.file));
+  const gateResult = gateStep(cfg, db, NOW);
+  assert.equal(gateResult.toJudge, 2);
+  const candidates = JSON.parse(readFileSync(gateResult.candidatesFile, 'utf8')) as { jobId: number }[];
+  writeFileSync(join(paths(cfg).run, 'fit-reviewed-1.json'), JSON.stringify([fit(candidates[0]!.jobId, 82)]));
+  const fitResult = fitStep(cfg, db, NOW);
+  assert.equal(fitResult.match, 1);
+  assert.equal(fitResult.unscored, 1);
+  const reportResult = reportStep(cfg, db, NOW);
+  assert.ok(existsSync(reportResult.file));
   assert.match(
-    r.report,
+    reportResult.report,
     /- scout: 2 new postings\n- gate: 2 candidates\n- fit: 1 matches, 0 weak; 1 candidate\(s\) not scored/,
   );
-  assert.match(r.report, /career profile/);
+  assert.match(reportResult.report, /career profile/);
 });
 
 test('jdStep writes the posting, fit gaps and full JD for tailoring; an unknown id fails', async () => {
@@ -90,24 +102,24 @@ test('jdStep writes the posting, fit gaps and full JD for tailoring; an unknown 
   ingestFit(cfg, db, [fit(1, 82, { gaps: ['Kafka', 'Kubernetes'] })], NOW);
   const { dir, file } = jdStep(cfg, db, 1);
   assert.equal(dir, join(paths(cfg).applications, '1-tesco'));
-  const md = readFileSync(file, 'utf8');
-  assert.match(md, /^# SDE II at Tesco\n/);
-  assert.match(md, /- Posting: https:\/\/to\.indeed\.com\/tesco\n- Fit 82; gaps: Kafka; Kubernetes\n/);
-  assert.match(md, /## Job description\n\nTesco 2-4 years Java\./);
+  const jdMarkdown = readFileSync(file, 'utf8');
+  assert.match(jdMarkdown, /^# SDE II at Tesco\n/);
+  assert.match(jdMarkdown, /- Posting: https:\/\/to\.indeed\.com\/tesco\n- Fit 82; gaps: Kafka; Kubernetes\n/);
+  assert.match(jdMarkdown, /## Job description\n\nTesco 2-4 years Java\./);
   assert.doesNotMatch(readFileSync(jdStep(cfg, db, 2).file, 'utf8'), /- Fit/); // not scored yet
   assert.throws(() => jdStep(cfg, db, 99), /no job 99/);
 });
 
 test('atsStep writes one browser script per board, in config order', () => {
-  const cfg = testConfig((c) => {
-    c.search.ats_boards = [
+  const cfg = testConfig((rawConfig) => {
+    rawConfig.search.ats_boards = [
       { company: 'Acme', ats: 'greenhouse', board: 'acme' },
       { company: 'Beta', ats: 'workday', board: 'https://beta.wd1.myworkdayjobs.com/BetaJobs' },
     ];
   });
   const boards = atsStep(cfg, memDb(), NOW);
   assert.deepEqual(
-    boards.map((b) => [b.company, b.page]),
+    boards.map((board) => [board.company, board.page]),
     [
       ['Acme', 'https://boards-api.greenhouse.io/v1/boards/acme/jobs'],
       ['Beta', 'https://beta.wd1.myworkdayjobs.com/BetaJobs'],
@@ -117,8 +129,8 @@ test('atsStep writes one browser script per board, in config order', () => {
   assert.match(readFileSync(boards[1]!.scriptFile, 'utf8'), /"tenant":"beta","site":"BetaJobs"/);
   assert.deepEqual(
     atsStep(
-      testConfig((c) => {
-        c.search.ats_boards = [];
+      testConfig((rawConfig) => {
+        rawConfig.search.ats_boards = [];
       }),
       memDb(),
       NOW,
@@ -149,7 +161,7 @@ test('hits, ingest and companies-due read the saved scout output of a night', as
   );
   const hits = hitsStep(cfg, db, dir, true);
   assert.equal(hits.hits, 3); // 2 Indeed cards + 1 browser card
-  assert.ok(hits.keep.some((h) => h.company === 'Goodco'));
+  assert.ok(hits.keep.some((hit) => hit.company === 'Goodco'));
   assert.deepEqual(JSON.parse(readFileSync(join(paths(cfg).run, 'hits-keep.json'), 'utf8')), hits.keep);
 
   copyFileSync(join(REPO, 'tests', 'fixtures', 'indeed-details.md'), join(dir, 'details-1.md'));
@@ -194,18 +206,18 @@ test('backupDb copies the database once a day', async () => {
   db.exec('DELETE FROM jobs');
   assert.equal(backupDb(cfg, db, '2026-10-29'), file); // the first copy of the day stays
   const copy = openDb(file);
-  assert.equal((copy.prepare('SELECT COUNT(*) n FROM jobs').get() as { n: number }).n, 2);
+  assert.equal((copy.prepare('SELECT COUNT(*) AS count FROM jobs').get() as { count: number }).count, 2);
 });
 
 test('companies-due asks for at most 25 companies a night, stored jobs first', () => {
   const cfg = testConfig();
   const db = memDb();
-  const names = Array.from({ length: 30 }, (_, i) => `Company ${String.fromCharCode(65 + (i % 26))}${i}`);
+  const names = Array.from({ length: 30 }, (_, index) => `Company ${String.fromCharCode(65 + (index % 26))}${index}`);
   ingestPostings(
     cfg,
     db,
-    names.map((company, i) =>
-      posting({ company, url: `https://to.indeed.com/${i}`, jdText: `${company} role. `.repeat(20) }),
+    names.map((company, index) =>
+      posting({ company, url: `https://to.indeed.com/${index}`, jdText: `${company} role. `.repeat(20) }),
     ),
     NOW,
   );
@@ -224,7 +236,7 @@ test('recentlySynced lists jobs written to the Sheet in the last N days, best fi
   db.prepare("UPDATE jobs SET status = 'synced'").run();
   db.prepare("UPDATE jobs SET updated_at = '2026-09-01T00:00:00Z' WHERE id = 1").run();
   assert.deepEqual(
-    recentlySynced(db, 14, NOW).map((j: any) => j.id),
+    recentlySynced(db, 14, NOW).map((job: any) => job.id),
     [2],
   );
 });

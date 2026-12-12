@@ -28,27 +28,27 @@ test('parsePosted handles Indeed, short and ISO dates', () => {
 test('ingest dedupes by key and by JD text and marks stale postings', () => {
   const cfg = testConfig();
   const db = memDb();
-  const jd = 'Unique description for the Tesco role with Java and Kafka. '.repeat(8);
-  const r = ingestPostings(
+  const tescoJobDescription = 'Unique description for the Tesco role with Java and Kafka. '.repeat(8);
+  const result = ingestPostings(
     cfg,
     db,
     [
       posting(),
       posting({ url: 'https://to.indeed.com/other' }), // same company|title|city
-      posting({ company: 'Tesco', title: 'SDE II', jdText: jd }),
-      posting({ company: 'Tesco Bengaluru', title: 'Software Development Engineer II', jdText: jd }), // same JD
+      posting({ company: 'Tesco', title: 'SDE II', jdText: tescoJobDescription }),
+      posting({ company: 'Tesco Bengaluru', title: 'Software Development Engineer II', jdText: tescoJobDescription }), // same JD
       posting({ company: 'Sabre', postedAt: 'August 01, 2026' }),
       posting({ company: 'Cisco', url: 'https://jobs.example/x' }),
       posting({ company: '', url: 'not a url' }),
     ],
     NOW,
   );
-  assert.deepEqual(r, { received: 7, added: 3, duplicate: 2, stale: 1, invalid: 1 });
-  const st = db
+  assert.deepEqual(result, { received: 7, added: 3, duplicate: 2, stale: 1, invalid: 1 });
+  const companyStatuses = db
     .prepare('SELECT company, status FROM jobs ORDER BY id')
     .all()
-    .map((x: any) => `${x.company}:${x.status}`);
-  assert.deepEqual(st, ['Telstra:new', 'Tesco:new', 'Sabre:stale', 'Cisco:new']);
+    .map((job: any) => `${job.company}:${job.status}`);
+  assert.deepEqual(companyStatuses, ['Telstra:new', 'Tesco:new', 'Sabre:stale', 'Cisco:new']);
 });
 
 test('prefilter skips known, old, excluded, senior and out-of-area hits', async () => {
@@ -71,7 +71,7 @@ test('prefilter skips known, old, excluded, senior and out-of-area hits', async 
     NOW,
   );
   assert.deepEqual(
-    keep.map((h) => h.company),
+    keep.map((hit) => hit.company),
     ['Citi'],
   );
   assert.deepEqual(skipped, {
@@ -113,7 +113,7 @@ test('prefilter skips hits whose cached company fails the company rules', () => 
     NOW,
   );
   assert.deepEqual(
-    keep.map((h) => h.company),
+    keep.map((hit) => hit.company),
     ['Goodco', 'Uncached'],
   );
   assert.deepEqual(skipped, { 'company fails filters': 1 });
@@ -134,7 +134,7 @@ test('prefilter drops browser hits whose card asks more years than mine', () => 
     NOW,
   );
   assert.deepEqual(
-    keep.map((h) => h.title),
+    keep.map((hit) => hit.title),
     ['Software Engineer', 'Backend Developer'],
   );
   assert.deepEqual(skipped, { 'asks more years than mine': 1 });
@@ -164,25 +164,25 @@ test('browser sources are keyed by URL, so same-title postings at one company st
   assert.equal(keep.length, 2);
 });
 
-test('httpLinkCheck over real HTTP: only 404 and 410 are dead; errors, blocks and timeouts are unknown', async (t) => {
-  const server = createServer((req, res) => {
+test('httpLinkCheck over real HTTP: only 404 and 410 are dead; errors, blocks and timeouts are unknown', async (testContext) => {
+  const server = createServer((request, response) => {
     const reply = (status: number, headers: Record<string, string> = {}) => {
-      res.writeHead(status, headers);
-      res.end('body');
+      response.writeHead(status, headers);
+      response.end('body');
     };
-    if (req.headers['user-agent'] !== 'Mozilla/5.0 job-hunt-agent') return reply(400);
-    if (req.url === '/open') return reply(200);
-    if (req.url === '/missing') return reply(404);
-    if (req.url === '/gone') return reply(410);
-    if (req.url === '/bot-wall') return reply(403);
-    if (req.url === '/rate-limited') return reply(429);
-    if (req.url === '/broken') return reply(500);
-    if (req.url === '/moved') return reply(301, { location: '/gone' });
-    if (req.url === '/slow') return void setTimeout(() => reply(200), 1_000);
+    if (request.headers['user-agent'] !== 'Mozilla/5.0 job-hunt-agent') return reply(400);
+    if (request.url === '/open') return reply(200);
+    if (request.url === '/missing') return reply(404);
+    if (request.url === '/gone') return reply(410);
+    if (request.url === '/bot-wall') return reply(403);
+    if (request.url === '/rate-limited') return reply(429);
+    if (request.url === '/broken') return reply(500);
+    if (request.url === '/moved') return reply(301, { location: '/gone' });
+    if (request.url === '/slow') return void setTimeout(() => reply(200), 1_000);
     reply(418);
   });
   await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
-  t.after(() => {
+  testContext.after(() => {
     server.closeAllConnections();
     server.close();
   });
@@ -225,7 +225,7 @@ test('markDeadLinks marks only jobs waiting for the gate whose link is gone', as
     reason: string | null;
   }[];
   assert.deepEqual(
-    rows.map((r) => `${r.company}:${r.status}`),
+    rows.map((row) => `${row.company}:${row.status}`),
     ['Tesco:dead', 'Cisco:new', 'Sabre:stale'],
   );
   assert.equal(rows[0]!.reason, 'link returns 404/410');
@@ -237,18 +237,18 @@ test('ingest: a shared company intro is not a duplicate, the same JD reposted is
   const cfg = testConfig();
   const db = memDb();
   const intro = 'Acme builds payments software used by millions of people across the world. '.repeat(25);
-  const acme = (o: Partial<RawPosting>) =>
-    posting({ source: 'greenhouse', company: 'Acme', title: 'Software Engineer', ...o });
-  const r = ingestPostings(
+  const acmePosting = (overrides: Partial<RawPosting>) =>
+    posting({ source: 'greenhouse', company: 'Acme', title: 'Software Engineer', ...overrides });
+  const result = ingestPostings(
     cfg,
     db,
     [
-      acme({ url: 'https://boards.greenhouse.io/acme/jobs/1', jdText: `${intro} Team: payments API in Java.` }),
-      acme({ url: 'https://boards.greenhouse.io/acme/jobs/2', jdText: `${intro} Team: web app in React.` }),
-      acme({ url: 'https://acme.com/careers/1', jdText: `${intro} Team: payments API in Java.` }),
+      acmePosting({ url: 'https://boards.greenhouse.io/acme/jobs/1', jdText: `${intro} Team: payments API in Java.` }),
+      acmePosting({ url: 'https://boards.greenhouse.io/acme/jobs/2', jdText: `${intro} Team: web app in React.` }),
+      acmePosting({ url: 'https://acme.com/careers/1', jdText: `${intro} Team: payments API in Java.` }),
     ],
     NOW,
   );
-  assert.equal(r.added, 2);
-  assert.equal(r.duplicate, 1);
+  assert.equal(result.added, 2);
+  assert.equal(result.duplicate, 1);
 });

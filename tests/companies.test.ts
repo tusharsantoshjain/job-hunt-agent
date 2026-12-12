@@ -13,21 +13,26 @@ import {
 import { memDb, NOW, testConfig } from './helpers.ts';
 
 test('mncOf: overrides, foreign HQ by size, Indian listed and big', () => {
-  const cfg = testConfig((c) => {
-    c.filters.mnc_overrides = { Increff: false };
+  const cfg = testConfig((rawConfig) => {
+    rawConfig.filters.mnc_overrides = { Increff: false };
   });
-  const co = (name: string, hq: string | null, employees: number | null, listed: number | null = null) => ({
+  const companyFacts = (
+    name: string,
+    hqCountry: string | null,
+    employees: number | null,
+    listed: number | null = null,
+  ) => ({
     name,
-    hq_country: hq,
+    hq_country: hqCountry,
     employees,
     listed,
   });
-  assert.equal(mncOf(cfg, co('Telstra', 'AU', 10000)), true);
-  assert.equal(mncOf(cfg, co('Tiny GmbH', 'DE', 50)), false);
-  assert.equal(mncOf(cfg, co('Infosys', 'IN', 300000, 1)), true);
-  assert.equal(mncOf(cfg, co('Startup', 'IN', 400, 0)), false);
-  assert.equal(mncOf(cfg, co('Increff', 'IN', 500000, 1)), false);
-  assert.equal(mncOf(cfg, co('Unknown', null, null)), null);
+  assert.equal(mncOf(cfg, companyFacts('Telstra', 'AU', 10000)), true);
+  assert.equal(mncOf(cfg, companyFacts('Tiny GmbH', 'DE', 50)), false);
+  assert.equal(mncOf(cfg, companyFacts('Infosys', 'IN', 300000, 1)), true);
+  assert.equal(mncOf(cfg, companyFacts('Startup', 'IN', 400, 0)), false);
+  assert.equal(mncOf(cfg, companyFacts('Increff', 'IN', 500000, 1)), false);
+  assert.equal(mncOf(cfg, companyFacts('Unknown', null, null)), null);
   assert.equal(parseEmployees('10,000+'), 10000);
   assert.equal(parseEmployees('1,001 to 5,000'), 1001);
 });
@@ -51,7 +56,7 @@ test('companies: sheet pin survives refresh; due list respects the refresh windo
 
 test('companyType: MNC, Indian product, funded startup, early startup, services, unknown', () => {
   const cfg = testConfig();
-  const co = (o: Record<string, unknown>) =>
+  const companyRow = (overrides: Record<string, unknown>) =>
     ({
       name: 'X',
       hq_country: null,
@@ -61,49 +66,57 @@ test('companyType: MNC, Indian product, funded startup, early startup, services,
       funding_stage: null,
       pinned: 0,
       tier: null,
-      ...o,
+      ...overrides,
     }) as any;
-  assert.equal(companyType(cfg, co({ hq_country: 'US', employees: 10000 })), 'mnc');
-  assert.equal(companyType(cfg, co({ hq_country: 'US', employees: 10000, business_model: 'services' })), 'it_services');
+  assert.equal(companyType(cfg, companyRow({ hq_country: 'US', employees: 10000 })), 'mnc');
   assert.equal(
-    companyType(cfg, co({ hq_country: 'IN', employees: 3000, business_model: 'product', funding_stage: 'd+' })),
+    companyType(cfg, companyRow({ hq_country: 'US', employees: 10000, business_model: 'services' })),
+    'it_services',
+  );
+  assert.equal(
+    companyType(cfg, companyRow({ hq_country: 'IN', employees: 3000, business_model: 'product', funding_stage: 'd+' })),
     'indian_product',
   );
   assert.equal(
-    companyType(cfg, co({ hq_country: 'IN', employees: 400, business_model: 'product', funding_stage: 'listed' })),
+    companyType(
+      cfg,
+      companyRow({ hq_country: 'IN', employees: 400, business_model: 'product', funding_stage: 'listed' }),
+    ),
     'indian_product',
   );
   assert.equal(
-    companyType(cfg, co({ hq_country: 'IN', employees: 300, business_model: 'product', funding_stage: 'b' })),
+    companyType(cfg, companyRow({ hq_country: 'IN', employees: 300, business_model: 'product', funding_stage: 'b' })),
     'funded_startup',
   );
   assert.equal(
-    companyType(cfg, co({ hq_country: 'US', employees: 250, business_model: 'product', funding_stage: 'c' })),
+    companyType(cfg, companyRow({ hq_country: 'US', employees: 250, business_model: 'product', funding_stage: 'c' })),
     'funded_startup',
   );
   assert.equal(
-    companyType(cfg, co({ hq_country: 'IN', employees: 40, business_model: 'product', funding_stage: 'a' })),
+    companyType(cfg, companyRow({ hq_country: 'IN', employees: 40, business_model: 'product', funding_stage: 'a' })),
     'early_startup',
   );
   assert.equal(
-    companyType(cfg, co({ hq_country: 'IN', employees: 60, business_model: 'product', funding_stage: 'b' })),
+    companyType(cfg, companyRow({ hq_country: 'IN', employees: 60, business_model: 'product', funding_stage: 'b' })),
     null,
   );
-  assert.equal(companyType(cfg, co({ hq_country: 'IN', employees: 300 })), null);
-  assert.equal(companyType(cfg, co({ pinned: 1, tier: 'Funded startup' })), 'funded_startup');
-  assert.equal(companyType(cfg, co({ pinned: 1, tier: 'GCC / bank' })), 'mnc');
+  assert.equal(companyType(cfg, companyRow({ hq_country: 'IN', employees: 300 })), null);
+  assert.equal(companyType(cfg, companyRow({ pinned: 1, tier: 'Funded startup' })), 'funded_startup');
+  assert.equal(companyType(cfg, companyRow({ pinned: 1, tier: 'GCC / bank' })), 'mnc');
 });
 
 test('an old database gets the new company columns', () => {
   const db = memDb();
-  const cols = (db.prepare('PRAGMA table_info(companies)').all() as { name: string }[]).map((c) => c.name);
-  assert.ok(cols.includes('business_model') && cols.includes('funding_stage'));
+  const columnNames = (db.prepare('PRAGMA table_info(companies)').all() as { name: string }[]).map(
+    (column) => column.name,
+  );
+  assert.ok(columnNames.includes('business_model') && columnNames.includes('funding_stage'));
 });
 
 test('per-company config matches by company key, not the raw name', () => {
-  const cfg = testConfig((c) => {
-    c.filters.mnc_overrides = { Increff: false, 'Acme Corp': true };
-    c.filters.salary_2y_lpa = { Nagarro: 8.5 };
+  const cfg = testConfig((rawConfig) => {
+    rawConfig.filters.mnc_overrides = { Increff: false, 'Acme Corp': true };
+    rawConfig.filters.salary_2y_lpa = { Nagarro: 8.5 };
   });
   const row = (name: string, mnc: number | null) => ({ name, mnc });
   assert.equal(isMnc(cfg, row('Increff Technologies Pvt Ltd', 1)), false);
@@ -116,14 +129,25 @@ test('per-company config matches by company key, not the raw name', () => {
 });
 
 test('home country comes from search.country, not a hardcoded India', () => {
-  const cfg = testConfig((c) => {
-    c.search.country = 'US';
+  const cfg = testConfig((rawConfig) => {
+    rawConfig.search.country = 'US';
   });
-  const co = (hq: string, employees: number, listed = 0) => ({ name: 'X', hq_country: hq, employees, listed });
-  assert.equal(mncOf(cfg, co('IN', 10000)), true); // foreign HQ, big
-  assert.equal(mncOf(cfg, co('US', 3000)), false); // home company, not listed
+  const companyFacts = (hqCountry: string, employees: number, listed = 0) => ({
+    name: 'X',
+    hq_country: hqCountry,
+    employees,
+    listed,
+  });
+  assert.equal(mncOf(cfg, companyFacts('IN', 10000)), true); // foreign HQ, big
+  assert.equal(mncOf(cfg, companyFacts('US', 3000)), false); // home company, not listed
   assert.equal(
-    companyType(cfg, { ...co('US', 3000), business_model: 'product', funding_stage: 'd+', pinned: 0, tier: null }),
+    companyType(cfg, {
+      ...companyFacts('US', 3000),
+      business_model: 'product',
+      funding_stage: 'd+',
+      pinned: 0,
+      tier: null,
+    }),
     'indian_product',
   ); // home product company
 });

@@ -8,24 +8,24 @@ import type { FitResult } from '../src/fit.ts';
 import { runGate } from '../src/gate.ts';
 import { ingestPostings, type RawPosting } from '../src/ingest.ts';
 
-export function testConfig(over: (c: Record<string, any>) => void = () => {}): Config {
-  const raw = JSON.parse(readFileSync(join(REPO, 'config', 'config.example.json'), 'utf8'));
+export function testConfig(editConfig: (rawConfig: Record<string, any>) => void = () => {}): Config {
+  const rawConfig = JSON.parse(readFileSync(join(REPO, 'config', 'config.example.json'), 'utf8'));
   const dir = mkdtempSync(join(tmpdir(), 'jha-'));
-  raw.data_dir = join(dir, 'data');
-  raw.profile_path = join(dir, 'profile.md');
-  raw.vault = { root: join(dir, 'vault'), folders: ['notes'] };
-  raw.sheet.spreadsheet_id = 'sheet-1';
-  over(raw);
-  return parseConfig(raw, REPO);
+  rawConfig.data_dir = join(dir, 'data');
+  rawConfig.profile_path = join(dir, 'profile.md');
+  rawConfig.vault = { root: join(dir, 'vault'), folders: ['notes'] };
+  rawConfig.sheet.spreadsheet_id = 'sheet-1';
+  editConfig(rawConfig);
+  return parseConfig(rawConfig, REPO);
 }
 
 export const memDb = () => openDb(':memory:');
 
 export const NOW = new Date('2026-10-29T00:00:00Z');
 
-export const posting = (o: Partial<RawPosting> = {}): RawPosting => ({
+export const posting = (overrides: Partial<RawPosting> = {}): RawPosting => ({
   jdText:
-    `${o.company ?? 'Telstra'} ${o.title ?? ''}: we need 2-4 years of experience with Java, Spring Boot and React. `.repeat(
+    `${overrides.company ?? 'Telstra'} ${overrides.title ?? ''}: we need 2-4 years of experience with Java, Spring Boot and React. `.repeat(
       6,
     ),
   source: 'indeed',
@@ -34,23 +34,23 @@ export const posting = (o: Partial<RawPosting> = {}): RawPosting => ({
   title: 'Software Engineer II',
   location: 'Bengaluru, Karnataka',
   postedAt: 'October 21, 2026',
-  ...o,
+  ...overrides,
 });
 
 /** A valid fit result for a job; override any field. */
-export const fit = (jobId: number, score: number, o: Partial<FitResult> = {}): FitResult => ({
+export const fit = (jobId: number, score: number, overrides: Partial<FitResult> = {}): FitResult => ({
   jobId,
   score,
   dimensions: { skills: score, years: 80, domain: 60, seniority: 80 },
   gaps: ['Kafka'],
   why: 'Java and Spring Boot match',
   reviewer: { agree: true, score, note: 'ok' },
-  ...o,
+  ...overrides,
 });
 
 /** Two scored-ready candidates (Tesco, Mastercard) after the gate. */
-export async function twoCandidates(over?: (c: Record<string, any>) => void) {
-  const cfg = testConfig(over);
+export async function twoCandidates(editConfig?: (rawConfig: Record<string, any>) => void) {
+  const cfg = testConfig(editConfig);
   const db = memDb();
   ingestPostings(
     cfg,
@@ -71,13 +71,13 @@ export async function twoCandidates(over?: (c: Record<string, any>) => void) {
     ],
     NOW,
   );
-  const big = { hqCountry: 'US', employees: '10,000+', ratingOverall: 4, ratingWlb: 4, tier: 'GCC / bank' };
+  const largeUsCompany = { hqCountry: 'US', employees: '10,000+', ratingOverall: 4, ratingWlb: 4, tier: 'GCC / bank' };
   upsertCompanies(
     cfg,
     db,
     [
-      { name: 'Tesco', ...big },
-      { name: 'Mastercard', ...big },
+      { name: 'Tesco', ...largeUsCompany },
+      { name: 'Mastercard', ...largeUsCompany },
     ],
     NOW,
   );

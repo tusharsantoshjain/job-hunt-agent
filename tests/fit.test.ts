@@ -5,10 +5,10 @@ import { ackSheet, FIND_ROLES, planSheet } from '../src/sheet.ts';
 import { fit, NOW, twoCandidates } from './helpers.ts';
 
 test('ingestFit validates, uses the reviewer score and scrubs internal terms', async () => {
-  const { cfg, db } = await twoCandidates((c) => {
-    c.redact_terms = ['ProjectFalcon', 'TICKET-'];
+  const { cfg, db } = await twoCandidates((rawConfig) => {
+    rawConfig.redact_terms = ['ProjectFalcon', 'TICKET-'];
   });
-  const r = ingestFit(
+  const result = ingestFit(
     cfg,
     db,
     [
@@ -22,9 +22,9 @@ test('ingestFit validates, uses the reviewer score and scrubs internal terms', a
     ],
     NOW,
   );
-  assert.equal(r.match, 1);
-  assert.equal(r.weak, 1);
-  assert.deepEqual(r.rejected, ['99: not a candidate', '2: score']);
+  assert.equal(result.match, 1);
+  assert.equal(result.weak, 1);
+  assert.deepEqual(result.rejected, ['99: not a candidate', '2: score']);
   const tesco = db.prepare('SELECT status, fit_score, fit_json FROM jobs WHERE id = 1').get() as any;
   assert.equal(tesco.status, 'weak');
   assert.equal(tesco.fit_score, 65);
@@ -35,7 +35,7 @@ test('sheet plan writes matches best first as "To review", fills a placeholder r
   const { cfg, db } = await twoCandidates();
   ingestFit(cfg, db, [fit(1, 80), fit(2, 88)], NOW);
   assert.deepEqual(
-    pendingMatches(cfg, db).map((m) => m.id),
+    pendingMatches(cfg, db).map((match) => match.id),
     [2, 1],
   );
   const rows = [
@@ -46,7 +46,7 @@ test('sheet plan writes matches best first as "To review", fills a placeholder r
   assert.deepEqual(plan.jobIds, [2, 1]);
   assert.deepEqual(plan.stages, ['To review']);
   assert.deepEqual(
-    plan.ops.map((o) => o.range),
+    plan.ops.map((op) => op.range),
     ["'MNC Pipeline'!A7:K7", "'MNC Pipeline'!C6", "'MNC Pipeline'!E6", "'MNC Pipeline'!H6", "'MNC Pipeline'!K6"],
   );
   assert.deepEqual(plan.ops[0]!.values[0]!.slice(0, 5), [
@@ -72,7 +72,7 @@ test('sheet plan keeps a Stage I already moved, and never writes a role twice', 
   const { cfg, db } = await twoCandidates();
   ingestFit(cfg, db, [fit(1, 80)], NOW);
   const plan = planSheet(cfg, db, [['Tesco', 'GCC / bank', FIND_ROLES, 'Bengaluru', '', '', '', 'Referral asked']]);
-  assert.ok(!plan.ops.some((o) => o.range.endsWith('!H5')));
+  assert.ok(!plan.ops.some((op) => op.range.endsWith('!H5')));
   const again = planSheet(cfg, db, [['Tesco', '', 'SDE II']]);
   assert.equal(again.ops.length, 0);
   assert.deepEqual(again.alreadyThere, [1]);

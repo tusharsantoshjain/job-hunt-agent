@@ -11,7 +11,7 @@ test('cli: jd rejects a non-numeric job id', () => {
   const cfg = testConfig();
   const file = join(cfg.data_dir, '..', 'config.json');
   writeFileSync(file, JSON.stringify(cfg));
-  const r = spawnSync(
+  const result = spawnSync(
     process.execPath,
     ['--no-warnings=ExperimentalWarning', join(REPO, 'src', 'cli.ts'), 'jd', 'abc'],
     {
@@ -19,6 +19,6 @@ test('cli: jd rejects a non-numeric job id', () => {
       env: { ...process.env, JHA_CONFIG: file },
     },
   );
-  assert.equal(r.status, 1);
-  assert.match(r.stderr, /usage: jd/);
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /usage: jd/);
 });
