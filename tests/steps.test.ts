@@ -39,6 +39,7 @@ test('buildPlan rotates careers pages, oldest first, only after markCareers', ()
   assert.equal(p.my_years, 2);
   assert.ok(p.web.some((w) => w.url === 'https://www.naukri.com/software-engineer-jobs-in-bengaluru?experience=2'));
   assert.ok(p.web.some((w) => w.url.includes('instahyre.com/search-jobs/?skills=Node.js&locations=Gurgaon&years=2')));
+  assert.ok(p.web.some((w) => w.url.endsWith('query=software%20engineer&locations=Pune&experienceRanges=2~2')));
   assert.deepEqual(
     buildPlan(cfg, NOW).careers.map((c) => c.company),
     ['A', 'B'],

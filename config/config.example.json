@@ -52,7 +52,11 @@
     { "source": "wellfound", "url": "https://wellfound.com/role/l/{q}/{city}", "terms": ["software-engineer", "full-stack-engineer"],
       "cities": { "Bengaluru": "bangalore", "Hyderabad": "hyderabad", "Pune": "pune", "Gurugram": "gurgaon", "Noida": "noida" } },
     { "source": "instahyre", "url": "https://www.instahyre.com/search-jobs/?skills={q}&locations={city}&years={years}", "terms": ["Node.js", "Java", "Angular"],
-      "cities": { "Bengaluru": "Bangalore", "Hyderabad": "Hyderabad", "Pune": "Pune", "Gurugram": "Gurgaon", "Noida": "Noida" } }
+      "cities": { "Bengaluru": "Bangalore", "Hyderabad": "Hyderabad", "Pune": "Pune", "Gurugram": "Gurgaon", "Noida": "Noida" } },
+    { "source": "foundit", "url": "https://www.foundit.in/srp/results?query={q}&locations={city}&experienceRanges={years}~{years}", "terms": ["software engineer", "full stack developer"],
+      "cities": { "Bengaluru": "Bengaluru", "Hyderabad": "Hyderabad", "Pune": "Pune", "Gurugram": "Gurugram", "Noida": "Noida" } },
+    { "source": "hirist", "url": "https://www.hirist.com/{q}-jobs-in-{city}?minexp=1&maxexp=3", "terms": ["software-engineer"],
+      "cities": { "Bengaluru": "bangalore", "Hyderabad": "hyderabad", "Pune": "pune", "Gurugram": "gurgaon", "Noida": "noida" } }
   ],
   "redact_terms": ["internal-project-name", "TICKET-"]
 }

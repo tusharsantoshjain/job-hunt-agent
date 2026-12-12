@@ -103,9 +103,9 @@ export function buildPlan(cfg: Config, now: Date) {
       s.cities.map((c) => ({
         source: w.source,
         url: w.url
-          .replace('{q}', encodeURIComponent(t))
-          .replace('{city}', encodeURIComponent(w.cities?.[c] ?? c))
-          .replace('{years}', String(years)),
+          .replaceAll('{q}', encodeURIComponent(t))
+          .replaceAll('{city}', encodeURIComponent(w.cities?.[c] ?? c))
+          .replaceAll('{years}', String(years)),
       })),
     ),
   );

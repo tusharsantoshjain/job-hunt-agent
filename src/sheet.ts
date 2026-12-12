@@ -18,6 +18,8 @@ export const SOURCE: Record<string, string> = {
   linkedin: 'LinkedIn',
   instahyre: 'Instahyre',
   wellfound: 'Wellfound',
+  foundit: 'foundit',
+  hirist: 'Hirist',
   dice: 'Dice',
   ziprecruiter: 'ZipRecruiter',
   greenhouse: 'Greenhouse',
