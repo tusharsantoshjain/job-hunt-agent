@@ -18,7 +18,7 @@ A batch file (jobs with JDs), the judged file from fit-judge, `config/profile.md
 5. Add a gap the judge missed, or drop one that the profile actually covers.
 
 ## Output
-Write a JSON array to the output path: the judge's objects, in the same order, with `gaps` corrected and `reviewer` filled:
+Write a JSON array to the output path: the judge's objects, in the same order, with `gaps` and `leadWith` corrected (drop any point the profile does not show) and `reviewer` filled:
 `"reviewer": { "agree": true|false, "score": <final 0-100>, "note": "<one sentence: what you checked or changed>" }`
 Keep `score`, `dimensions` and `why` as the judge wrote them so the change stays visible.
 

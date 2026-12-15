@@ -92,3 +92,12 @@ test('the plan writes the specific Source of each job and lists the values, so t
   assert.equal(plan.ops.find((op) => op.range.includes('!A6:'))!.values[0]![4], 'Ashby'); // new row
   assert.deepEqual(plan.sources, ['Ashby', 'Greenhouse']); // best fit first
 });
+
+test('a contact at the company goes in Notes and becomes the next action; lead-with points go in Notes', async () => {
+  const { cfg, db } = await twoCandidates();
+  ingestFit(cfg, db, [fit(2, 88, { leadWith: ['Spring Boot service'] })], NOW);
+  const plan = planSheet(cfg, db, [], NOW, [{ name: 'Asha', company: 'Mastercard India', how: 'PDEU alumni' }]);
+  const values = plan.ops[0]!.values[0]!;
+  assert.equal(values[8], 'Ask Asha for a referral');
+  assert.match(values[10]!, /Lead with: Spring Boot service\. Referral: Asha \(PDEU alumni\)\./);
+});

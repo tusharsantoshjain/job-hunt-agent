@@ -4,7 +4,7 @@ import { loadConfig } from './config.ts';
 import { seedFromSheet, upsertCompanies, type RawCompany } from './companies.ts';
 import { openDb } from './db.ts';
 import { doctorIssues } from './doctor.ts';
-import { note, paths, readJsonFile } from './files.ts';
+import { note, paths, readJsonFile, runDay } from './files.ts';
 import {
   atsStep,
   backupDb,
@@ -23,6 +23,7 @@ import {
   statusCounts,
 } from './steps.ts';
 import { salaryDue } from './salary.ts';
+import { nudges, referralsFrom, scorecard } from './tracker.ts';
 import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type RoleCell } from './sheet.ts';
 
 const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
@@ -42,7 +43,8 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   note "<text>"                    add a line to the day's notes
   recent [days]                    jobs written to the Sheet in the last N days (default 14), for resume tailoring
   jd <jobId>                       write the job's JD to data/applications/<id>-<company>/job.md for resume tailoring
-  sheet-plan <sheet-rows.json>     plan Sheet writes for tonight's matches (Stage "To review")
+  sheet-plan <sheet-rows.json> [referral-rows.json]   plan Sheet writes for the matches (Stage "To review")
+  tracker <sheet-rows.json> [referral-rows.json]      follow-ups due today and the week's scorecard
   sheet-ack <plan.json>            mark the planned jobs synced
   run-log <part>                   this run's row for the Run log tab (append it with the Sheets connector)
   sheet-links <role-cells.json>     give every company row without a link the company search link
@@ -114,7 +116,8 @@ async function main(argv: string[]) {
     case 'sheet-plan': {
       const rows = readJsonFile<string[][]>(args[0]);
       const seededCompanies = seedFromSheet(cfg, db, sheetCompanies(rows));
-      const plan = planSheet(cfg, db, rows);
+      const referralRows = args[1] ? readJsonFile<string[][]>(args[1]) : [];
+      const plan = planSheet(cfg, db, rows, new Date(), referralsFrom(referralRows));
       const planFile = join(paths(cfg).run, 'sheet-plan.json');
       writeFileSync(planFile, JSON.stringify(plan, null, 2));
       return print({ planFile, seededCompanies, ...plan });
@@ -130,6 +133,15 @@ async function main(argv: string[]) {
     }
     case 'run-log':
       return print(runLogStep(cfg, args.join(' ') || 'manual'));
+    case 'tracker': {
+      const rows = readJsonFile<string[][]>(args[0]);
+      const referralRows = args[1] ? readJsonFile<string[][]>(args[1]) : [];
+      const today = runDay(cfg, new Date());
+      return print({
+        nudges: nudges(rows, cfg.sheet.first_data_row, today),
+        scorecard: scorecard(rows, referralRows, today),
+      });
+    }
     case 'sheet-ack':
       return print(`synced ${ackSheet(db, readJsonFile<SheetPlan>(args[0]))} job(s)`);
     case 'ats':

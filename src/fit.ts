@@ -44,6 +44,7 @@ export interface FitResult {
   dimensions: { skills: number; years: number; domain: number; seniority: number };
   gaps: string[];
   why: string;
+  leadWith?: string[]; // resume points to lead with for this job, from the profile
   reviewer: { agree: boolean; score: number; note: string };
 }
 
@@ -58,6 +59,11 @@ function fitResultProblem(result: FitResult): string | null {
     return 'dimensions';
   if (!Array.isArray(result.gaps) || !result.gaps.every((gap) => typeof gap === 'string')) return 'gaps';
   if (typeof result.why !== 'string' || typeof result.reviewer.note !== 'string') return 'why/note';
+  if (
+    result.leadWith !== undefined &&
+    !(Array.isArray(result.leadWith) && result.leadWith.every((point) => typeof point === 'string'))
+  )
+    return 'leadWith';
   return null;
 }
 
@@ -77,6 +83,7 @@ export function ingestFit(cfg: Config, db: DatabaseSync, results: FitResult[], n
       ...result,
       why: scrub(cfg, result.why),
       gaps: result.gaps.map((gap) => scrub(cfg, gap)),
+      leadWith: result.leadWith?.map((point) => scrub(cfg, point)),
       reviewer: { ...result.reviewer, note: scrub(cfg, result.reviewer.note) },
     };
     const status = finalScore >= cfg.fit.min_score ? 'match' : 'weak';

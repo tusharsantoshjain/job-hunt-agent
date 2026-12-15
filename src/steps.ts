@@ -202,7 +202,8 @@ export function jdStep(cfg: Config, db: DatabaseSync, jobId: number) {
   if (!job) throw new Error(`no job ${jobId}`);
   const dir = join(paths(cfg).applications, `${job.id}-${normalizeText(job.company).replace(/ /g, '-')}`);
   mkdirSync(dir, { recursive: true });
-  const gaps = job.fit_json ? (JSON.parse(job.fit_json) as FitResult).gaps : [];
+  const fit = job.fit_json ? (JSON.parse(job.fit_json) as FitResult) : null;
+  const gaps = fit?.gaps ?? [];
   const file = join(dir, 'job.md');
   writeFileSync(
     file,
@@ -212,6 +213,7 @@ export function jdStep(cfg: Config, db: DatabaseSync, jobId: number) {
       `- Location: ${job.location}`,
       `- Posting: ${job.url}`,
       ...(job.fit_score !== null ? [`- Fit ${job.fit_score}; gaps: ${gaps.join('; ') || 'none named'}`] : []),
+      ...(fit?.leadWith?.length ? [`- Lead with: ${fit.leadWith.join('; ')}`] : []),
       '',
       '## Job description',
       '',

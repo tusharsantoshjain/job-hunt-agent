@@ -6,6 +6,7 @@ import { pendingMatches, type FitResult } from './fit.ts';
 import { companyType, manualPayLpa, TYPE_TIER } from './companies.ts';
 import { companyKey, homeCountry } from './names.ts';
 import { scrub } from './scrub.ts';
+import type { Referral } from './tracker.ts';
 
 // Columns of the pipeline tab (sheet.tab), A..L. Stage and Source values must exist in the tab's dropdowns.
 const COL = {
@@ -91,13 +92,17 @@ const openSlot = (row: string[]) => {
   return !role || role === FIND_ROLES;
 };
 
-function notesFor(cfg: Config, job: JobRow): string {
+function notesFor(cfg: Config, job: JobRow, contacts: Referral[]): string {
   const fit = job.fit_json ? (JSON.parse(job.fit_json) as FitResult) : null;
   const flags = JSON.parse(job.flags) as string[];
   const parts = [
     `Job id ${job.id}.`,
     fit ? `Fit ${job.fit_score}.` : '',
     fit?.gaps.length ? `Gaps: ${fit.gaps.join('; ')}.` : '',
+    fit?.leadWith?.length ? `Lead with: ${fit.leadWith.join('; ')}.` : '',
+    contacts.length
+      ? `Referral: ${contacts.map((contact) => `${contact.name} (${contact.how || 'contact'})`).join(', ')}.`
+      : '',
     flags.includes(SALARY_NOT_FOUND) || flags.includes('salary unverified') ? 'Salary not found.' : '',
     job.posted_at ? `Posted ${job.posted_at}.` : '',
   ];
@@ -126,7 +131,13 @@ export function payBand(cfg: Config, job: Pick<JobRow, 'salary_text'>, company: 
  * the last one. Jobs without a usable URL are left out (noLink) and stay matches.
  * Pure apart from reading jobs: the skill applies the ops, then `sheet-ack` marks the jobs synced.
  */
-export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][], now = new Date()): SheetPlan {
+export function planSheet(
+  cfg: Config,
+  db: DatabaseSync,
+  rows: string[][],
+  now = new Date(),
+  referrals: Referral[] = [],
+): SheetPlan {
   const tab = quotedTab(cfg);
   const firstRow = cfg.sheet.first_data_row;
   const plan: SheetPlan = {
@@ -154,7 +165,10 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][], now =
       plan.alreadyThere.push(job.id);
       continue;
     }
-    const notes = notesFor(cfg, job);
+    const contacts = referrals.filter((contact) => companyKey(cfg, contact.company) === jobCompanyKey);
+    const notes = notesFor(cfg, job, contacts);
+    // A contact at the company turns the next step into asking that person.
+    const action = contacts.length ? `Ask ${contacts[0]!.name} for a referral` : REVIEW_ACTION;
     const source = sourceName(job.source);
     if (!plan.sources.includes(source)) plan.sources.push(source);
     const slot = rows.findIndex((row, index) => !usedRows.has(index) && keyOf(row) === jobCompanyKey && openSlot(row));
@@ -168,7 +182,7 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][], now =
       if (['', 'To apply'].includes((rows[slot]![COL.stage] ?? '').trim()))
         plan.ops.push({ range: `${tab}!H${rowNumber}`, values: [[REVIEW_STAGE]] });
       if (!(rows[slot]![COL.nextAction] ?? '').trim())
-        plan.ops.push({ range: `${tab}!I${rowNumber}:J${rowNumber}`, values: [[REVIEW_ACTION, actionDate]] });
+        plan.ops.push({ range: `${tab}!I${rowNumber}:J${rowNumber}`, values: [[plain(action), actionDate]] });
       const separator = oldNotes && !/[.!?]$/.test(oldNotes) ? '. ' : ' ';
       const mergedNotes = oldNotes ? `${oldNotes}${separator}${notes}` : notes;
       plan.ops.push({ range: `${tab}!K${rowNumber}`, values: [[plain(mergedNotes)]] });
@@ -189,7 +203,7 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][], now =
             '',
             '',
             REVIEW_STAGE,
-            REVIEW_ACTION,
+            plain(action),
             actionDate,
             plain(notes),
             plain(payBand(cfg, job, company)),
