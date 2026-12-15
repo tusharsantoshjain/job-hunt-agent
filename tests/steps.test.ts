@@ -19,6 +19,7 @@ import {
   markCareers,
   recentlySynced,
   reportStep,
+  runLogStep,
 } from '../src/steps.ts';
 import { doctorIssues } from '../src/doctor.ts';
 import { note, paths } from '../src/files.ts';
@@ -238,4 +239,19 @@ test('recentlySynced lists jobs written to the Sheet in the last N days, best fi
     recentlySynced(db, 14, NOW).map((job: any) => job.id),
     [2],
   );
+});
+
+test('run log row holds only the notes written since this run planned', () => {
+  const cfg = testConfig((rawConfig) => {
+    rawConfig.timezone = 'Asia/Kolkata';
+  });
+  const start = new Date('2026-12-16T06:16:00Z');
+  buildPlan(cfg, start);
+  note(cfg, 'part 1 line', start);
+  buildPlan(cfg, new Date('2026-12-16T07:46:00Z'));
+  note(cfg, 'gate: 2 candidates', start);
+  note(cfg, 'fit: 1 matches', start);
+  const row = runLogStep(cfg, 'Part 2', new Date('2026-12-16T08:30:00Z'));
+  assert.equal(row.range, "'Run log'!A:E");
+  assert.deepEqual(row.values, [['2026-12-16', 'Part 2', '13:16', '14:00', 'gate: 2 candidates | fit: 1 matches']]);
 });

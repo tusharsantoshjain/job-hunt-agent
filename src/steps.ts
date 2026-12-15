@@ -60,9 +60,13 @@ export function buildPlan(cfg: Config, now: Date) {
       })),
     ),
   );
+  const day = runDay(cfg, now);
+  const notesSoFar = join(paths(cfg).run, `notes-${day}.txt`);
   const plan = {
-    day: runDay(cfg, now),
+    day,
     planned_at: now.toISOString(),
+    // The day's notes before this run, so the run log holds only this run's lines.
+    notes_start: existsSync(notesSoFar) ? readFileSync(notesSoFar, 'utf8').split('\n').filter(Boolean).length : 0,
     my_years: myYears(cfg, now),
     searches,
     web,
@@ -253,6 +257,37 @@ export function fitStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   const unscoredNote = unscored ? `; ${unscored} candidate(s) not scored, retried next run` : '';
   note(cfg, summary.join(', ') + unscoredNote, now);
   return { ...report, unreadable, unscored };
+}
+
+/** Tab that gets one row per run: day, part, start and finish time, and what the run did. */
+export const RUN_LOG_TAB = 'Run log';
+
+/** This run's row for the Run log tab: its notes since `plan` (what each step found, dropped and skipped). */
+export function runLogStep(cfg: Config, part: string, now = new Date()) {
+  const plan = readJsonOr<{ day?: string; planned_at?: string; notes_start?: number }>(
+    join(paths(cfg).run, 'plan.json'),
+    {},
+  );
+  const notes = notesFile(cfg, now);
+  const lines = existsSync(notes) ? readFileSync(notes, 'utf8').split('\n').filter(Boolean) : [];
+  const time = (iso: string | undefined) =>
+    iso
+      ? new Intl.DateTimeFormat('en-GB', { hour: '2-digit', minute: '2-digit', timeZone: cfg.timezone }).format(
+          new Date(iso),
+        )
+      : '';
+  return {
+    range: `'${RUN_LOG_TAB}'!A:E`,
+    values: [
+      [
+        nightDay(cfg, now),
+        part,
+        time(plan.planned_at),
+        time(now.toISOString()),
+        lines.slice(plan.notes_start ?? 0).join(' | '),
+      ],
+    ],
+  };
 }
 
 export function reportStep(cfg: Config, db: DatabaseSync, now = new Date()) {

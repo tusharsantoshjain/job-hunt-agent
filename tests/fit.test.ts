@@ -42,12 +42,19 @@ test('sheet plan writes matches best first as "To review", fills a placeholder r
     ['Atlassian', 'Product MNC', '', 'Bengaluru / remote', '', '', '', 'To apply', '', '', 'Has a values round'],
     ['Tesco', 'GCC / bank', '', 'Bengaluru', '', '', '', 'To apply', '', '', 'Java heavy'],
   ];
-  const plan = planSheet(cfg, db, rows);
+  const plan = planSheet(cfg, db, rows, NOW);
   assert.deepEqual(plan.jobIds, [2, 1]);
   assert.deepEqual(plan.stages, ['To review']);
   assert.deepEqual(
     plan.ops.map((op) => op.range),
-    ["'MNC Pipeline'!A7:K7", "'MNC Pipeline'!C6", "'MNC Pipeline'!E6", "'MNC Pipeline'!H6", "'MNC Pipeline'!K6"],
+    [
+      "'MNC Pipeline'!A7:K7",
+      "'MNC Pipeline'!C6",
+      "'MNC Pipeline'!E6",
+      "'MNC Pipeline'!H6",
+      "'MNC Pipeline'!I6:J6",
+      "'MNC Pipeline'!K6",
+    ],
   );
   assert.deepEqual(plan.ops[0]!.values[0]!.slice(0, 5), [
     'Mastercard',
@@ -56,11 +63,12 @@ test('sheet plan writes matches best first as "To review", fills a placeholder r
     'Bengaluru, Karnataka',
     'Indeed',
   ]);
-  assert.equal(plan.ops[0]!.values[0]![7], 'To review');
+  assert.deepEqual(plan.ops[0]!.values[0]!.slice(7, 10), ['To review', 'Review; ask for a referral', '30 Oct 2026']);
   assert.equal(plan.ops[1]!.values[0]![0], '=HYPERLINK("https://to.indeed.com/tesco","SDE II")');
   assert.deepEqual(plan.ops[3]!.values, [['To review']]);
+  assert.deepEqual(plan.ops[4]!.values, [['Review; ask for a referral', '30 Oct 2026']]);
   assert.equal(
-    plan.ops[4]!.values[0]![0],
+    plan.ops[5]!.values[0]![0],
     'Java heavy. Job id 1. Fit 80. Gaps: Kafka. Salary unverified. Posted 2026-10-21.',
   );
   assert.equal(ackSheet(db, plan), 2);
@@ -76,4 +84,15 @@ test('sheet plan keeps a Stage I already moved, and never writes a role twice', 
   const again = planSheet(cfg, db, [['Tesco', '', 'SDE II']]);
   assert.equal(again.ops.length, 0);
   assert.deepEqual(again.alreadyThere, [1]);
+});
+
+test('at equal fit, a match with a posted salary comes before one without', async () => {
+  const { cfg, db } = await twoCandidates();
+  ingestFit(cfg, db, [fit(1, 80), fit(2, 80)], NOW);
+  db.prepare(`UPDATE jobs SET flags = '["salary unverified"]' WHERE id = 1`).run();
+  db.prepare(`UPDATE jobs SET flags = '[]' WHERE id = 2`).run();
+  assert.deepEqual(
+    pendingMatches(cfg, db).map((match) => match.id),
+    [2, 1],
+  );
 });

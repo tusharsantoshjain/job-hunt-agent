@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { Config } from './config.ts';
+import { DAY_MS, type Config } from './config.ts';
 import { getCompany, type JobRow } from './db.ts';
 import { pendingMatches, type FitResult } from './fit.ts';
 import { companyType, TYPE_TIER } from './companies.ts';
@@ -7,7 +7,7 @@ import { companyKey, homeCountry } from './names.ts';
 import { scrub } from './scrub.ts';
 
 // Columns of the pipeline tab (sheet.tab), A..K. Stage and Source values must exist in the tab's dropdowns.
-const COL = { company: 0, tier: 1, role: 2, location: 3, source: 4, stage: 7, notes: 10 } as const;
+const COL = { company: 0, tier: 1, role: 2, location: 3, source: 4, stage: 7, nextAction: 8, notes: 10 } as const;
 /**
  * Sheet Source value for each job source: always the site's own name. "Career page" is only for jobs read straight off a
  * company's own careers site (source "careers"); every other site, including a new one, gets its specific name.
@@ -34,8 +34,15 @@ export interface SheetOp {
   range: string;
   values: string[][];
 }
-/** Stage of a job the nightly run writes: I move it to "To apply" or delete the row. */
+/** Stage of a job the run writes: I move it to "To apply" or delete the row. */
 export const REVIEW_STAGE = 'To review';
+/** Next action on a row the run writes, due the day after the run. */
+export const REVIEW_ACTION = 'Review; ask for a referral';
+/** A date the way the Sheet writes them, e.g. "17 Dec 2026", in the configured timezone. */
+export const sheetDate = (cfg: Pick<Config, 'timezone'>, date: Date) =>
+  new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: cfg.timezone }).format(
+    date,
+  );
 
 /**
  * `sources` and `stages`: the Source and Stage values this plan writes; the nightly skill adds any missing one to the
@@ -93,7 +100,7 @@ function notesFor(cfg: Config, job: JobRow): string {
  * the last one. Jobs without a usable URL are left out (noLink) and stay matches.
  * Pure apart from reading jobs: the skill applies the ops, then `sheet-ack` marks the jobs synced.
  */
-export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): SheetPlan {
+export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][], now = new Date()): SheetPlan {
   const tab = quotedTab(cfg);
   const firstRow = cfg.sheet.first_data_row;
   const plan: SheetPlan = {
@@ -106,6 +113,7 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
     sources: [],
     stages: [],
   };
+  const actionDate = sheetDate(cfg, new Date(now.getTime() + DAY_MS));
   const usedRows = new Set<number>();
   const keyOf = (row: string[]) => companyKey(cfg, row[COL.company] ?? '');
   let nextRow = firstRow + rows.length;
@@ -132,6 +140,8 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
       plan.ops.push({ range: `${tab}!E${rowNumber}`, values: [[source]] });
       if (['', 'To apply'].includes((rows[slot]![COL.stage] ?? '').trim()))
         plan.ops.push({ range: `${tab}!H${rowNumber}`, values: [[REVIEW_STAGE]] });
+      if (!(rows[slot]![COL.nextAction] ?? '').trim())
+        plan.ops.push({ range: `${tab}!I${rowNumber}:J${rowNumber}`, values: [[REVIEW_ACTION, actionDate]] });
       const separator = oldNotes && !/[.!?]$/.test(oldNotes) ? '. ' : ' ';
       const mergedNotes = oldNotes ? `${oldNotes}${separator}${notes}` : notes;
       plan.ops.push({ range: `${tab}!K${rowNumber}`, values: [[plain(mergedNotes)]] });
@@ -151,8 +161,8 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][]): Shee
             '',
             '',
             REVIEW_STAGE,
-            '',
-            '',
+            REVIEW_ACTION,
+            actionDate,
             plain(notes),
           ],
         ],

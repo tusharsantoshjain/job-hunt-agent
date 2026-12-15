@@ -18,6 +18,7 @@ import {
   markCareers,
   recentlySynced,
   reportStep,
+  runLogStep,
   statusCounts,
 } from './steps.ts';
 import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type RoleCell } from './sheet.ts';
@@ -39,6 +40,7 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   jd <jobId>                       write the job's JD to data/applications/<id>-<company>/job.md for resume tailoring
   sheet-plan <sheet-rows.json>     plan Sheet writes for tonight's matches (Stage "To review")
   sheet-ack <plan.json>            mark the planned jobs synced
+  run-log <part>                   this run's row for the Run log tab (append it with the Sheets connector)
   sheet-links <role-cells.json>     give every company row without a link the company search link
   status | doctor`;
 
@@ -116,6 +118,8 @@ async function main(argv: string[]) {
       );
       return print({ planFile, rowsToLink: ops.length, ops });
     }
+    case 'run-log':
+      return print(runLogStep(cfg, args.join(' ') || 'manual'));
     case 'sheet-ack':
       return print(`synced ${ackSheet(db, readJsonFile<SheetPlan>(args[0]))} job(s)`);
     case 'ats':
