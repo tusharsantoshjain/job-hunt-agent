@@ -159,34 +159,34 @@ function ratingCheck(cfg: Config, company: CompanyRow): { problem: string | null
   return { problem: unknown && required && !company.pinned ? 'no Indeed ratings' : null, unknown };
 }
 
+/** A candidate whose company pay is not looked up yet: the fit judge waits for the lookup (salary.ts). */
+export const SALARY_PENDING = 'salary pending';
+/** Looked up and nothing found: the job goes on, flagged and ranked below jobs with known pay. */
+export const SALARY_NOT_FOUND = 'salary not found';
+
 /**
- * Pay evidence, strongest first: my own note, the posted salary, then the Indeed all-levels average.
- * The average covers every level, so it can only rule a company out; passing on it alone leaves pay unverified.
+ * Pay evidence, strongest first: my own note, the posted salary, the looked-up 1-3 year pay band (AmbitionBox),
+ * then the Indeed all-levels average. The average covers every level, so it can only rule a company out.
+ * No evidence: pending until the lookup has run, then "not found".
  */
-function payCheck(
+export function payCheck(
   cfg: Config,
   company: CompanyRow,
   salaryText: string | null,
-): { problem: string | null; unverified: boolean } {
+): { problem: string | null; flag: string | null } {
   const floor = cfg.filters.salary_floor_lpa;
   const note = manualPayLpa(cfg, company.name);
   if (note !== null)
-    return {
-      problem: note < floor ? `2-year pay ${note} LPA (my note) is under ${floor} LPA` : null,
-      unverified: false,
-    };
+    return { problem: note < floor ? `2-year pay ${note} LPA (my note) is under ${floor} LPA` : null, flag: null };
   const posted = salaryMaxLpa(salaryText);
   if (posted !== null)
-    return {
-      problem: posted < floor ? `posted pay up to ${posted} LPA is under ${floor} LPA` : null,
-      unverified: false,
-    };
+    return { problem: posted < floor ? `posted pay up to ${posted} LPA is under ${floor} LPA` : null, flag: null };
+  const band = company.sde_salary_high;
+  if (band !== null)
+    return { problem: band < floor ? `1-3 year pay band up to ${band} LPA is under ${floor} LPA` : null, flag: null };
   if (company.salary_avg_lpa !== null && company.salary_avg_lpa < floor)
-    return {
-      problem: `Indeed all-levels average ${company.salary_avg_lpa} LPA is under ${floor} LPA`,
-      unverified: false,
-    };
-  return { problem: null, unverified: true };
+    return { problem: `Indeed all-levels average ${company.salary_avg_lpa} LPA is under ${floor} LPA`, flag: null };
+  return { problem: null, flag: company.sde_salary_checked_at ? SALARY_NOT_FOUND : SALARY_PENDING };
 }
 
 /**
@@ -216,7 +216,7 @@ function evaluate(cfg: Config, job: JobRow, company: CompanyRow, now = new Date(
   else if (years) return fail(years);
   const pay = payCheck(cfg, company, job.salary_text);
   if (pay.problem) return fail(pay.problem);
-  if (pay.unverified) flags.push('salary unverified');
+  if (pay.flag) flags.push(pay.flag);
   const ratings = ratingCheck(cfg, company);
   if (ratings.problem) return fail(ratings.problem);
   if (ratings.unknown) flags.push('ratings unknown');

@@ -1,13 +1,24 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { DAY_MS, type Config } from './config.ts';
-import { getCompany, type JobRow } from './db.ts';
+import { getCompany, type CompanyRow, type JobRow } from './db.ts';
+import { salaryMaxLpa, SALARY_NOT_FOUND } from './gate.ts';
 import { pendingMatches, type FitResult } from './fit.ts';
-import { companyType, TYPE_TIER } from './companies.ts';
+import { companyType, manualPayLpa, TYPE_TIER } from './companies.ts';
 import { companyKey, homeCountry } from './names.ts';
 import { scrub } from './scrub.ts';
 
-// Columns of the pipeline tab (sheet.tab), A..K. Stage and Source values must exist in the tab's dropdowns.
-const COL = { company: 0, tier: 1, role: 2, location: 3, source: 4, stage: 7, nextAction: 8, notes: 10 } as const;
+// Columns of the pipeline tab (sheet.tab), A..L. Stage and Source values must exist in the tab's dropdowns.
+const COL = {
+  company: 0,
+  tier: 1,
+  role: 2,
+  location: 3,
+  source: 4,
+  stage: 7,
+  nextAction: 8,
+  notes: 10,
+  payBand: 11,
+} as const;
 /**
  * Sheet Source value for each job source: always the site's own name. "Career page" is only for jobs read straight off a
  * company's own careers site (source "careers"); every other site, including a new one, gets its specific name.
@@ -87,15 +98,29 @@ function notesFor(cfg: Config, job: JobRow): string {
     `Job id ${job.id}.`,
     fit ? `Fit ${job.fit_score}.` : '',
     fit?.gaps.length ? `Gaps: ${fit.gaps.join('; ')}.` : '',
-    flags.includes('salary unverified') ? 'Salary unverified.' : '',
+    flags.includes(SALARY_NOT_FOUND) || flags.includes('salary unverified') ? 'Salary not found.' : '',
     job.posted_at ? `Posted ${job.posted_at}.` : '',
   ];
   return scrub(cfg, parts.filter(Boolean).join(' '));
 }
 
+/** Column L, Pay band: the pay evidence the gate used, so the number is at hand before a recruiter asks. */
+export function payBand(cfg: Config, job: Pick<JobRow, 'salary_text'>, company: CompanyRow | undefined): string {
+  const note = company ? manualPayLpa(cfg, company.name) : null;
+  if (note !== null) return `${note} LPA at 2 years (my note)`;
+  if (salaryMaxLpa(job.salary_text) !== null) return `${job.salary_text} (posted)`;
+  if (company?.sde_salary_high != null) {
+    const site = company.sde_salary_source
+      ? new URL(company.sde_salary_source).hostname.replace(/^www\./, '')
+      : 'lookup';
+    return `${company.sde_salary_low}-${company.sde_salary_high} LPA for 1-3 years (${site})`;
+  }
+  return 'not found';
+}
+
 /**
  * Plans writes for tonight's matches (best first, at most fit.max_matches_per_night) against a snapshot of the tab
- * (rows from first_data_row, columns A..K), each with Stage "To review".
+ * (rows from first_data_row, columns A..L), each with Stage "To review".
  * A company row with an empty Role, or only the company-wide search link, is filled in place; its Stage becomes
  * "To review" only while it is blank or "To apply" (a placeholder I have not acted on). Otherwise a new row goes after
  * the last one. Jobs without a usable URL are left out (noLink) and stay matches.
@@ -133,6 +158,7 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][], now =
     const source = sourceName(job.source);
     if (!plan.sources.includes(source)) plan.sources.push(source);
     const slot = rows.findIndex((row, index) => !usedRows.has(index) && keyOf(row) === jobCompanyKey && openSlot(row));
+    const company = getCompany(db, job.company_key);
     if (slot >= 0) {
       usedRows.add(slot);
       const rowNumber = firstRow + slot;
@@ -146,12 +172,13 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][], now =
       const separator = oldNotes && !/[.!?]$/.test(oldNotes) ? '. ' : ' ';
       const mergedNotes = oldNotes ? `${oldNotes}${separator}${notes}` : notes;
       plan.ops.push({ range: `${tab}!K${rowNumber}`, values: [[plain(mergedNotes)]] });
+      if (!(rows[slot]![COL.payBand] ?? '').trim())
+        plan.ops.push({ range: `${tab}!L${rowNumber}`, values: [[plain(payBand(cfg, job, company))]] });
     } else {
-      const company = getCompany(db, job.company_key);
       const type = company ? companyType(cfg, company) : null;
       const tier = company?.tier ?? (type ? TYPE_TIER[type] : undefined) ?? '';
       plan.ops.push({
-        range: `${tab}!A${nextRow}:K${nextRow}`,
+        range: `${tab}!A${nextRow}:L${nextRow}`,
         values: [
           [
             plain(job.company),
@@ -165,6 +192,7 @@ export function planSheet(cfg: Config, db: DatabaseSync, rows: string[][], now =
             REVIEW_ACTION,
             actionDate,
             plain(notes),
+            plain(payBand(cfg, job, company)),
           ],
         ],
       });

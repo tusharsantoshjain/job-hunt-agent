@@ -20,6 +20,7 @@ import {
   recentlySynced,
   reportStep,
   runLogStep,
+  salaryStep,
 } from '../src/steps.ts';
 import { doctorIssues } from '../src/doctor.ts';
 import { note, paths } from '../src/files.ts';
@@ -81,9 +82,10 @@ test('run steps: plan, gate, fit, report', async () => {
   db.exec("UPDATE jobs SET status = 'new'");
   buildPlan(cfg, NOW);
   note(cfg, 'scout: 2 new postings', NOW);
-  const gateResult = gateStep(cfg, db, NOW);
-  assert.equal(gateResult.toJudge, 2);
-  const candidates = JSON.parse(readFileSync(gateResult.candidatesFile, 'utf8')) as { jobId: number }[];
+  assert.equal(gateStep(cfg, db, NOW).toJudge, 0); // both wait for a pay lookup
+  const salaryResult = salaryStep(cfg, db, undefined, true, NOW);
+  assert.equal(salaryResult.toJudge, 2);
+  const candidates = JSON.parse(readFileSync(salaryResult.candidatesFile, 'utf8')) as { jobId: number }[];
   writeFileSync(join(paths(cfg).run, 'fit-reviewed-1.json'), JSON.stringify([fit(candidates[0]!.jobId, 82)]));
   const fitResult = fitStep(cfg, db, NOW);
   assert.equal(fitResult.match, 1);
@@ -92,7 +94,7 @@ test('run steps: plan, gate, fit, report', async () => {
   assert.ok(existsSync(reportResult.file));
   assert.match(
     reportResult.report,
-    /- scout: 2 new postings\n- gate: 2 candidates\n- fit: 1 matches, 0 weak; 1 candidate\(s\) not scored/,
+    /- scout: 2 new postings\n- gate: 2 candidates\n- salary: 0 verified, 0 under the floor, 2 not found\n- fit: 1 matches, 0 weak; 1 candidate\(s\) not scored/,
   );
   assert.match(reportResult.report, /career profile/);
 });

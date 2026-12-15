@@ -9,7 +9,7 @@ test('report lists matches with links and the night summary', async () => {
   ingestFit(cfg, db, [fit(1, 80), fit(2, 60)], NOW);
   const markdown = renderReport(cfg, db, '2026-10-29', { lines: ['gate: 2 candidates'] });
   assert.match(markdown, /## \[SDE II\]\(https:\/\/to.indeed.com\/tesco\) at Tesco/);
-  assert.match(markdown, /fit \*\*80\*\* \| salary unverified/);
+  assert.match(markdown, /fit \*\*80\*\* \| salary pending/);
   assert.doesNotMatch(markdown, /Mastercard/);
   assert.match(markdown, /- gate: 2 candidates/);
 });

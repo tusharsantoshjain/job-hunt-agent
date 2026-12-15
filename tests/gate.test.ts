@@ -141,7 +141,7 @@ test('runGate applies every rule and leaves uncached companies for later', async
   );
   assert.equal(rows.Telstra.reason, 'asks 6+ years (I have 2)');
   assert.equal(rows.Tesco.status, 'candidate');
-  assert.deepEqual(JSON.parse(rows.Tesco.flags), ['salary unverified']);
+  assert.deepEqual(JSON.parse(rows.Tesco.flags), ['salary pending']);
   assert.match(rows.Nagarro.reason, /my note/);
   assert.match(rows.LowPay.reason, /all-levels average 9/);
   assert.match(rows.GrumpyCo.reason, /work-life balance/);
@@ -158,7 +158,7 @@ test('a company from my Sheet with no Indeed ratings is flagged, not filtered', 
   upsertCompanies(cfg, db, [{ name: 'Tesco', hqCountry: 'GB', employees: '10,000+' }], NOW);
   assert.equal(runGate(cfg, db, NOW).candidates, 1);
   assert.deepEqual(JSON.parse((db.prepare('SELECT flags FROM jobs').get() as any).flags), [
-    'salary unverified',
+    'salary pending',
     'ratings unknown',
   ]);
 });
@@ -216,7 +216,7 @@ test('runGate accepts wanted non-MNC types and flags them; others are filtered',
       .map((job: any) => [job.company, job]),
   );
   assert.equal(rows.Razorpay.status, 'candidate');
-  assert.deepEqual(JSON.parse(rows.Razorpay.flags), ['indian product', 'salary unverified']);
+  assert.deepEqual(JSON.parse(rows.Razorpay.flags), ['indian product', 'salary pending']);
   assert.equal(rows.Tinyco.reason, 'company type early_startup not wanted');
   assert.equal(rows.Outsourceco.reason, 'company type it_services not wanted');
 });
@@ -239,5 +239,5 @@ test('company_types ["any"] lets a company of unknown type through, without a ty
   assert.equal((await gateUnknownTypeJob(['mnc'])).reason, 'company type unknown');
   const anyTypeResult = await gateUnknownTypeJob(['any']);
   assert.equal(anyTypeResult.status, 'candidate');
-  assert.deepEqual(JSON.parse(anyTypeResult.flags), ['salary unverified']);
+  assert.deepEqual(JSON.parse(anyTypeResult.flags), ['salary pending']);
 });

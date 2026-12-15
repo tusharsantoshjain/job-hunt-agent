@@ -18,6 +18,7 @@ import { profileStale } from './doctor.ts';
 import { ensureDirs, filesIn, nightDay, note, notesFile, paths, readJsonFile, readJsonOr, runDay } from './files.ts';
 import { candidatesFor, ingestFit, type FitResult } from './fit.ts';
 import { runGate } from './gate.ts';
+import { ingestSalaries, type PayBand } from './salary.ts';
 import {
   httpLinkCheck,
   ingestPostings,
@@ -236,6 +237,29 @@ export function gateStep(cfg: Config, db: DatabaseSync, now = new Date()) {
   const candidatesFile = join(paths(cfg).run, 'candidates.json');
   writeFileSync(candidatesFile, JSON.stringify(candidates, null, 2));
   return { ...gate, candidatesFile, toJudge: candidates.length };
+}
+
+/**
+ * Applies looked-up pay bands (a JSON array of PayBand, or none), settles the candidates waiting for pay and rewrites
+ * candidates.json for the judge. `restNotFound`: companies not looked up count as not found (see ingestSalaries).
+ */
+export function salaryStep(
+  cfg: Config,
+  db: DatabaseSync,
+  file: string | undefined,
+  restNotFound: boolean,
+  now = new Date(),
+) {
+  const bands = file ? readJsonFile<PayBand[]>(file) : [];
+  const result = ingestSalaries(cfg, db, bands, restNotFound, now);
+  const counts = [`${result.verified} verified`, `${result.filtered} under the floor`, `${result.notFound} not found`];
+  if (result.waiting) counts.push(`${result.waiting} waiting for a lookup`);
+  if (result.invalid) counts.push(`${result.invalid} unreadable`);
+  note(cfg, `salary: ${counts.join(', ')}`, now);
+  const candidates = candidatesFor(cfg, db);
+  const candidatesFile = join(paths(cfg).run, 'candidates.json');
+  writeFileSync(candidatesFile, JSON.stringify(candidates, null, 2));
+  return { ...result, candidatesFile, toJudge: candidates.length };
 }
 
 /** Reads every data/run/fit-reviewed-*.json written by the judge step. */

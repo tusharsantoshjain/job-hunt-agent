@@ -19,8 +19,10 @@ import {
   recentlySynced,
   reportStep,
   runLogStep,
+  salaryStep,
   statusCounts,
 } from './steps.ts';
+import { salaryDue } from './salary.ts';
 import { ackSheet, planSheet, sheetCompanies, type SheetPlan, linkFixOps, type RoleCell } from './sheet.ts';
 
 const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
@@ -33,6 +35,8 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   companies-due                    up to 25 companies missing from the cache or past the refresh window, stored jobs' first
   companies-ingest <companies.json>
   gate                             match rules over new jobs; writes data/run/candidates.json
+  salary-due                       companies of candidates waiting for a pay lookup, with the page to try
+  salary-ingest [bands.json] [--rest-not-found]   apply looked-up pay bands; rewrites candidates.json
   fit-ingest                       read data/run/fit-reviewed-*.json
   report                           write data/reports/<day>.md from the day's notes
   note "<text>"                    add a line to the day's notes
@@ -94,6 +98,12 @@ async function main(argv: string[]) {
       return print(upsertCompanies(cfg, db, readJsonFile<RawCompany[]>(args[0])));
     case 'gate':
       return print(gateStep(cfg, db));
+    case 'salary-due':
+      return print(salaryDue(cfg, db));
+    case 'salary-ingest': {
+      const file = args.find((arg) => !arg.startsWith('--'));
+      return print(salaryStep(cfg, db, file, args.includes('--rest-not-found')));
+    }
     case 'recent': {
       const days = args[0] ? Number(args[0]) : 14;
       if (!Number.isInteger(days) || days <= 0) throw new Error('usage: recent [days]');

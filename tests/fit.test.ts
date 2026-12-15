@@ -48,12 +48,13 @@ test('sheet plan writes matches best first as "To review", fills a placeholder r
   assert.deepEqual(
     plan.ops.map((op) => op.range),
     [
-      "'MNC Pipeline'!A7:K7",
+      "'MNC Pipeline'!A7:L7",
       "'MNC Pipeline'!C6",
       "'MNC Pipeline'!E6",
       "'MNC Pipeline'!H6",
       "'MNC Pipeline'!I6:J6",
       "'MNC Pipeline'!K6",
+      "'MNC Pipeline'!L6",
     ],
   );
   assert.deepEqual(plan.ops[0]!.values[0]!.slice(0, 5), [
@@ -67,10 +68,8 @@ test('sheet plan writes matches best first as "To review", fills a placeholder r
   assert.equal(plan.ops[1]!.values[0]![0], '=HYPERLINK("https://to.indeed.com/tesco","SDE II")');
   assert.deepEqual(plan.ops[3]!.values, [['To review']]);
   assert.deepEqual(plan.ops[4]!.values, [['Review; ask for a referral', '30 Oct 2026']]);
-  assert.equal(
-    plan.ops[5]!.values[0]![0],
-    'Java heavy. Job id 1. Fit 80. Gaps: Kafka. Salary unverified. Posted 2026-10-21.',
-  );
+  assert.equal(plan.ops[5]!.values[0]![0], 'Java heavy. Job id 1. Fit 80. Gaps: Kafka. Posted 2026-10-21.');
+  assert.deepEqual(plan.ops[6]!.values, [['not found']]);
   assert.equal(ackSheet(db, plan), 2);
   assert.equal(ackSheet(db, plan), 0);
   assert.equal(pendingMatches(cfg, db).length, 0);
@@ -89,7 +88,7 @@ test('sheet plan keeps a Stage I already moved, and never writes a role twice', 
 test('at equal fit, a match with a posted salary comes before one without', async () => {
   const { cfg, db } = await twoCandidates();
   ingestFit(cfg, db, [fit(1, 80), fit(2, 80)], NOW);
-  db.prepare(`UPDATE jobs SET flags = '["salary unverified"]' WHERE id = 1`).run();
+  db.prepare(`UPDATE jobs SET flags = '["salary not found"]' WHERE id = 1`).run();
   db.prepare(`UPDATE jobs SET flags = '[]' WHERE id = 2`).run();
   assert.deepEqual(
     pendingMatches(cfg, db).map((match) => match.id),

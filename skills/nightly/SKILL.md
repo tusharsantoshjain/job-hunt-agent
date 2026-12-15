@@ -37,7 +37,8 @@ The run's context is the scarce thing: every page and connector result is retype
 
 - **Part 1 (about 11:45 IST, cloud only, no Mac):** step 2 (all Indeed searches), step 2d (Gmail job alerts), step 2e (Dice and ZipRecruiter remote). Its step 4 fetches only Indeed details; other hits wait for Part 2, which sees the same day's files.
 - **Part 2 (about 13:15 IST, needs the Mac's browser):** step 2b (every entry, in the order `naukri`, `linkedin`, `cutshort`, `wellfound`, `instahyre`, `foundit`, `hirist`), then step 2c (every company job board), then step 5 (careers pages).
-- **Both parts then run the same pipeline on what they collected:** step 3 (first 15 companies), step 4 (at most 25 details), then steps 6, 7, 8, 9, 10, then Finish. `bin/jha` keeps state between runs (known URLs, companies due, jobs waiting at the gate), so a part never redoes the other's work. The day's notes and report add up: `bin/jha report` rewrites the day's report from all notes, and `sheet-plan` only writes matches not yet in the Sheet.
+- **Both parts then run the same pipeline on what they collected:** step 3 (first 15 companies), step 4 (at most 25 details), then steps 6, 6b, 7, 8, 9, 10, then Finish. `bin/jha` keeps state between runs (known URLs, companies due, jobs waiting at the gate), so a part never redoes the other's work. The day's notes and report add up: `bin/jha report` rewrites the day's report from all notes, and `sheet-plan` only writes matches not yet in the Sheet.
+- **Time limit per source: 5 minutes, one retry.** A source is one site's pages, one connector's calls in a step, one company job board, or the pay lookups. A call that errors or hangs is retried once (the Indeed rate-limit wait counts as that retry). If the retry fails too, or the source has taken 5 minutes, note `bin/jha note "<source>: skipped (<timeout or the error>)"` and go on to the next source.
 - **The pipeline always finishes.** If collecting has taken about 100 tool calls, stop collecting, note what is left (`bin/jha note "skipped <entries>: out of room"`) and go to step 3. Collect in the order above, so what is cut is the least valuable. Never end a run before step 8's report, step 10's run log and the Finish upload.
 - **Each part sends its own push notification.** Part 2's also gives the day's total matches (the report holds both parts) and names anything either part skipped.
 - Part 2 runs `bin/jha plan` again; that only rewrites the plan and backs up the database.
@@ -113,7 +114,16 @@ For each entry in `careers`, open the URL in the browser (or a web search `site:
 Write the file (an empty array is fine), run `bin/jha ingest data/inbox/careers-<day>.json`, then `bin/jha careers-done <each company you checked>`. If a careers company is not in the cache yet, run step 3 for it.
 
 ## 6. Gate
-`bin/jha gate`. It writes `data/run/candidates.json` and prints `toJudge`. If 0, go to step 8.
+`bin/jha gate`. It writes `data/run/candidates.json`. Candidates whose pay has no evidence yet (no posted salary, no note of mine, company not looked up) carry the flag `salary pending` and wait for step 6b; the judge never sees them before that.
+
+## 6b. Pay lookup (AmbitionBox, Part 2's browser)
+Most postings show no pay, so the company's Software Engineer pay for 1-3 years decides the 12 LPA floor.
+- **Part 1** (no browser): run `bin/jha salary-ingest` with no arguments. Pending jobs keep waiting for Part 2.
+- **Part 2, browser reachable**: `bin/jha salary-due` prints `{ name, url }` per company (at most 15 per run, first ones first). For each: `navigate` to `url`, wait 2 seconds, then check the page is that company (heading or title names it; a 404, a search page or another company is a miss). On a miss, one web search `"<name>" ambitionbox software engineer salary`; if it gives an `ambitionbox.com/salaries/<slug>-salaries/software-engineer` page for that company, open that once. On the right page run with `javascript_tool`:
+  `(()=>{const t=document.body.innerText;const i=t.indexOf('Experience wise salary');const m=i<0?null:t.slice(i).match(/1 - 3 years\n([\d,.k]+) salaries[\s\S]*?₹([\d.]+) L\/yr – ₹([\d.]+) L\/yr/);return m?{salaries:m[1],low:+m[2],high:+m[3],url:location.href.split('?')[0]}:null})()`
+  Write one object per company to `data/inbox/salaries-<day>.json`: `{ "name": "<as printed>", "low": <low>, "high": <high>, "url": "<url>" }`, or `"low": null, "high": null, "url": null` when the page had no 1-3 year band or the company has no page. Only numbers the page shows; never estimate. Then `bin/jha salary-ingest data/inbox/salaries-<day>.json --rest-not-found`: pay under the floor is filtered, a band at or above it clears the flag, no band leaves `salary not found` (flagged and ranked lower, not dropped).
+- **Part 2, Mac not reachable**: `bin/jha salary-ingest` with no arguments; pending jobs wait for the next Part 2.
+`salary-ingest` rewrites `data/run/candidates.json` and prints `toJudge`. If 0, go to step 8.
 
 ## 7. Fit judge and reviewer
 Split candidates into batches of 5. For each batch N, write the batch with `python3 -c` (slice of candidates.json) to `data/run/batch-N.json`.
@@ -126,7 +136,7 @@ Run at most 3 subagents at a time. Do not change scores yourself. Then `bin/jha 
 
 ## 9. Sheet (Google Sheets connector)
 Read `sheet.spreadsheet_id`, `sheet.tab` and `sheet.first_data_row` from `config/config.json`.
-1. `get_values` on `'<tab>'!A<first_data_row>:K400`. Write the `values` array (rows of strings, as returned) to `data/run/sheet-rows.json` with a quoted heredoc and run `bin/jha sheet-plan data/run/sheet-rows.json`. If its `ops` is empty, skip to 4.
+1. `get_values` on `'<tab>'!A<first_data_row>:L400`. Write the `values` array (rows of strings, as returned) to `data/run/sheet-rows.json` with a quoted heredoc and run `bin/jha sheet-plan data/run/sheet-rows.json`. If its `ops` is empty, skip to 4.
 2. Dropdowns first. The plan's `sources` lists the Source values it writes (column E) and `stages` the Stage values (column H, "To review"). Read each column's dropdown with `get_spreadsheet`, range `'<tab>'!E<first_data_row>` and `'<tab>'!H<first_data_row>`, fields `sheets.properties.sheetId` and `sheets.data.rowData.values.dataValidation`. If a value is missing from a list, add it with `update_spreadsheet` `setDataValidation` on that column from `first_data_row` to the tab's last row: the existing values in their order, then the new ones, same `showCustomUi`. Never remove or rename a value, and never replace a specific Source with "Career page".
 3. Apply each op in `ops` with `update_values`: the op's `range` and `values`, `valueInputOption: "USER_ENTERED"` (so the Role cell becomes a link). Write no other cell. When every op succeeded, run `bin/jha sheet-ack data/run/sheet-plan.json`. If an op failed, stop the Sheet step without acking: the jobs stay matches and are written next night. Note it with `bin/jha note "sheet: <what failed>"`.
 4. Links are compulsory. Read `'<tab>'!A<first_data_row>:C400` with `get_spreadsheet`, fields `sheets.data.rowData.values.formattedValue` and `sheets.data.rowData.values.hyperlink`. Write `[{ "row": <sheet row number>, "company": "<A>", "role": "<C text>", "link": "<C hyperlink or null>" }]` to `data/run/role-cells.json`, run `bin/jha sheet-links data/run/role-cells.json`, and apply its `ops` the same way.

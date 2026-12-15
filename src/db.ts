@@ -52,7 +52,11 @@ CREATE TABLE IF NOT EXISTS companies (
   pinned INTEGER NOT NULL DEFAULT 0,
   business_model TEXT,
   funding_stage TEXT,
-  checked_at TEXT
+  checked_at TEXT,
+  sde_salary_low REAL,
+  sde_salary_high REAL,
+  sde_salary_source TEXT,
+  sde_salary_checked_at TEXT
 );
 CREATE TABLE IF NOT EXISTS outcomes (
   id INTEGER PRIMARY KEY,
@@ -63,6 +67,13 @@ CREATE TABLE IF NOT EXISTS outcomes (
 );
 `;
 
+const ADDED_COLUMNS = [
+  ['companies', 'sde_salary_low', 'REAL'],
+  ['companies', 'sde_salary_high', 'REAL'],
+  ['companies', 'sde_salary_source', 'TEXT'],
+  ['companies', 'sde_salary_checked_at', 'TEXT'],
+] as const;
+
 export function openDb(path: string): DatabaseSync {
   if (path !== ':memory:') mkdirSync(dirname(path), { recursive: true });
   const db = new DatabaseSync(path);
@@ -70,6 +81,12 @@ export function openDb(path: string): DatabaseSync {
   // files on close (a fresh WAL database there fails with a disk I/O error). TRUNCATE keeps one journal file and empties it.
   db.exec('PRAGMA journal_mode = TRUNCATE; PRAGMA foreign_keys = ON;');
   db.exec(SCHEMA);
+  // CREATE TABLE IF NOT EXISTS leaves an older table as it was: add the columns that came later.
+  for (const [table, column, type] of ADDED_COLUMNS) {
+    const columns = db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[];
+    if (!columns.some((existing) => existing.name === column))
+      db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+  }
   return db;
 }
 
@@ -114,6 +131,10 @@ export interface CompanyRow {
   business_model: string | null;
   funding_stage: string | null;
   checked_at: string | null;
+  sde_salary_low: number | null; // Software Engineer pay band for 1-3 years, LPA
+  sde_salary_high: number | null;
+  sde_salary_source: string | null; // the page the band came from
+  sde_salary_checked_at: string | null; // set once looked up, even when nothing was found
 }
 
 export const jobsWithStatus = (db: DatabaseSync, ...statuses: JobStatus[]) =>

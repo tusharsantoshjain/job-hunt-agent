@@ -2,36 +2,40 @@ import type { DatabaseSync } from 'node:sqlite';
 import type { Config } from './config.ts';
 import { companyType } from './companies.ts';
 import { getCompany, getJob, jobsWithStatus, type JobRow } from './db.ts';
+import { SALARY_PENDING } from './gate.ts';
 import { scrub } from './scrub.ts';
 
 const JD_MAX = 6000;
 
-/** Input for the fit judge: candidates with their JD and company facts. */
+/** Input for the fit judge: candidates with their JD and company facts. Jobs waiting for a pay lookup wait here too. */
 export function candidatesFor(cfg: Config, db: DatabaseSync) {
-  return jobsWithStatus(db, 'candidate').map((job) => {
-    const company = getCompany(db, job.company_key);
-    return {
-      jobId: job.id,
-      title: job.title,
-      company: job.company,
-      location: job.location,
-      postedAt: job.posted_at,
-      url: job.url,
-      flags: JSON.parse(job.flags) as string[],
-      company_facts: company
-        ? {
-            type: companyType(cfg, company),
-            tier: company.tier,
-            hq: company.hq_country,
-            employees: company.employees,
-            funding: company.funding_stage,
-            rating: company.rating_overall,
-            wlb: company.rating_wlb,
-          }
-        : null,
-      jd: job.jd_text.slice(0, JD_MAX),
-    };
-  });
+  const waitsForPay = (job: JobRow) => (JSON.parse(job.flags) as string[]).includes(SALARY_PENDING);
+  return jobsWithStatus(db, 'candidate')
+    .filter((job) => !waitsForPay(job))
+    .map((job) => {
+      const company = getCompany(db, job.company_key);
+      return {
+        jobId: job.id,
+        title: job.title,
+        company: job.company,
+        location: job.location,
+        postedAt: job.posted_at,
+        url: job.url,
+        flags: JSON.parse(job.flags) as string[],
+        company_facts: company
+          ? {
+              type: companyType(cfg, company),
+              tier: company.tier,
+              hq: company.hq_country,
+              employees: company.employees,
+              funding: company.funding_stage,
+              rating: company.rating_overall,
+              wlb: company.rating_wlb,
+            }
+          : null,
+        jd: job.jd_text.slice(0, JD_MAX),
+      };
+    });
 }
 
 export interface FitResult {
@@ -88,7 +92,7 @@ export function pendingMatches(cfg: Config, db: DatabaseSync): (JobRow & { fit: 
     db
       .prepare(
         `SELECT * FROM jobs WHERE status = 'match'
-         ORDER BY fit_score DESC, flags LIKE '%"salary unverified"%', id LIMIT ?`,
+         ORDER BY fit_score DESC, (flags LIKE '%"salary not found"%' OR flags LIKE '%"salary unverified"%'), id LIMIT ?`,
       )
       .all(cfg.fit.max_matches_per_night) as unknown as JobRow[]
   ).map((job) => ({ ...job, fit: JSON.parse(job.fit_json!) as FitResult }));
