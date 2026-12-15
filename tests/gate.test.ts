@@ -123,6 +123,7 @@ test('salaryMaxLpa', () => {
   assert.equal(salaryMaxLpa('₹12,00,000 - ₹18,00,000 a year'), 18);
   assert.equal(salaryMaxLpa('8-10 LPA'), 10);
   assert.equal(salaryMaxLpa('₹90,000 a month'), 10.8);
+  assert.equal(salaryMaxLpa('₹15L - ₹35L / yr'), 35);
   assert.equal(salaryMaxLpa('Competitive'), null);
   assert.equal(salaryMaxLpa(null), null);
 });

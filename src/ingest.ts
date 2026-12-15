@@ -2,7 +2,15 @@ import { createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { DAY_MS, type Config } from './config.ts';
 import { getCompany, jobsWithStatus, setStatus } from './db.ts';
-import { companyProblem, FRESHER_ROLE, isExcluded, locationProblem, titleProblem, yearsProblem } from './gate.ts';
+import {
+  companyProblem,
+  FRESHER_ROLE,
+  isExcluded,
+  locationProblem,
+  salaryMaxLpa,
+  titleProblem,
+  yearsProblem,
+} from './gate.ts';
 import { cityOf, companyKey, normalizeText } from './names.ts';
 
 /** A search result before details are fetched. Written by the scout skill. */
@@ -15,11 +23,11 @@ export interface Hit {
   postedAt?: string | null;
   externalId?: string | null;
   experience?: string | null;
+  salaryText?: string | null; // when the search card shows pay
 }
 /** A posting with its JD. Written by the scout skill into data/inbox/postings-*.json. */
 export interface RawPosting extends Hit {
   jdText: string;
-  salaryText?: string | null;
   remote?: boolean;
 }
 
@@ -91,6 +99,7 @@ export function prefilter(
     else if (locationProblem(cfg, hit.location, '')) skip('location');
     else if (hit.experience && ![null, FRESHER_ROLE].includes(yearsProblem(cfg, hit.experience, now)))
       skip('asks more years than mine');
+    else if ((salaryMaxLpa(hit.salaryText) ?? Infinity) < cfg.filters.salary_floor_lpa) skip('posted pay under floor');
     else {
       const company = getCompany(db, companyKey(cfg, hit.company));
       if (company?.checked_at && companyProblem(cfg, company)) skip('company fails filters');

@@ -66,6 +66,7 @@ test('prefilter skips known, old, excluded, senior and out-of-area hits', async 
       { ...base, company: 'Citi', title: 'Senior Java Developer' },
       { ...base, company: 'Citi', title: 'Backend Developer', postedAt: 'July 01, 2026' },
       { ...base, company: 'Citi', title: 'Full Stack Developer', location: 'Chennai' },
+      { ...base, company: 'Lowpay', title: 'Java Developer', url: 'https://y', salaryText: '₹4L - ₹8L / yr' },
       { ...base, company: 'Citi', title: 'Java Developer' },
       { ...base, company: 'Citi', title: 'Java Developer' },
     ],
@@ -81,6 +82,7 @@ test('prefilter skips known, old, excluded, senior and out-of-area hits', async 
     'title level': 1,
     'older than max_age_days': 1,
     location: 1,
+    'posted pay under floor': 1,
   });
 });
 

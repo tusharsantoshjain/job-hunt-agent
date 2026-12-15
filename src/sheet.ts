@@ -20,6 +20,7 @@ export const SOURCE: Record<string, string> = {
   wellfound: 'Wellfound',
   foundit: 'foundit',
   hirist: 'Hirist',
+  cutshort: 'Cutshort',
   dice: 'Dice',
   ziprecruiter: 'ZipRecruiter',
   greenhouse: 'Greenhouse',

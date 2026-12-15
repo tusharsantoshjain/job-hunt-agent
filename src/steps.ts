@@ -60,6 +60,8 @@ export function buildPlan(cfg: Config, now: Date) {
       })),
     ),
   );
+  // Two cities can share one page (Cutshort lists Gurugram and Noida together): read it once.
+  const webPages = web.filter((page, index) => web.findIndex((other) => other.url === page.url) === index);
   const day = runDay(cfg, now);
   const notesSoFar = join(paths(cfg).run, `notes-${day}.txt`);
   const plan = {
@@ -69,7 +71,7 @@ export function buildPlan(cfg: Config, now: Date) {
     notes_start: existsSync(notesSoFar) ? readFileSync(notesSoFar, 'utf8').split('\n').filter(Boolean).length : 0,
     my_years: myYears(cfg, now),
     searches,
-    web,
+    web: webPages,
     careers,
     max_age_days: cfg.filters.max_age_days,
   };

@@ -120,7 +120,8 @@ export function yearsProblem(cfg: Config, jd: string, now = new Date()): string 
 export function salaryMaxLpa(text: string | null | undefined): number | null {
   if (!text) return null;
   const lowered = text.toLowerCase();
-  if (/lpa|lakh|lac\b/.test(lowered)) {
+  // "₹30L - ₹45L / yr" (Cutshort) is lakhs too.
+  if (/lpa|lakh|lac\b|\d\s*l\b/.test(lowered)) {
     const lakhs = [...lowered.matchAll(/\d+(?:\.\d+)?/g)]
       .map((match) => Number(match[0]))
       .filter((value) => value > 0 && value < 500);
