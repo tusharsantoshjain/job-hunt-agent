@@ -1,7 +1,7 @@
 {
   "name": "job-hunt-agent",
   "version": "0.1.0",
-  "description": "Nightly job search: scouts, filter gate, honest fit scoring with a second reviewer, morning report, Google Sheet tracker. Never applies for you.",
+  "description": "Daily job search: scouts, filter gate, honest fit scoring with a second reviewer, morning report, Google Sheet tracker. Applies only in a live session, after you say yes to each job.",
   "author": {
     "name": "Tushar Jain"
   },

@@ -17,5 +17,5 @@ In Cowork, find the repo once with `find $HOME/mnt -maxdepth 5 -path '*/job-hunt
 4. Reply with each folder and the gaps it could not close.
 
 ## Stop points
-- Never change the Sheet here, submit an application, open an apply form or contact anyone.
+- Never change the Sheet here, submit an application, open an apply form or contact anyone. Applying is the `apply` skill.
 - A tailored resume holds only facts from my resume, my profile or my answers here.

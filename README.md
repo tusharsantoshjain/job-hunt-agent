@@ -1,6 +1,6 @@
 # job-hunt-agent
 
-A Claude Code plugin with a small TypeScript core that runs a job search every night: it finds postings, filters them with plain rules, scores fit with two LLM reviewers, leaves a short morning report, and adds the matches to my Google Sheet with Stage "To review". I review them in the Sheet. It never applies, signs in or contacts anyone.
+A Claude Code plugin with a small TypeScript core that runs a job search every day: it finds postings, filters them with plain rules, scores fit with two LLM reviewers, leaves a short morning report, and adds the matches to my Google Sheet with Stage "To review". I review them in the Sheet. The scheduled run never applies, signs in or contacts anyone; the `apply` skill applies in a live session, and only after I say yes to each job.
 
 ## Architecture
 
