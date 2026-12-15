@@ -48,7 +48,7 @@
   "web": [
     { "source": "naukri", "url": "https://www.naukri.com/{q}-jobs-in-{city}?experience={years}", "terms": ["software-engineer", "full-stack-developer"],
       "cities": { "Bengaluru": "bengaluru", "Hyderabad": "hyderabad", "Pune": "pune", "Gurugram": "gurugram", "Noida": "noida" } },
-    { "source": "linkedin", "url": "https://in.linkedin.com/jobs/search?keywords={q}&location={city}&f_E=2%2C3&f_TPR=r2592000", "terms": ["Software Engineer", "Full Stack Engineer"] },
+    { "source": "linkedin", "url": "https://www.linkedin.com/jobs/search-results/?keywords={q}%20in%20{city}&f_TPR=r604800", "terms": ["Software Engineer", "Full Stack Engineer"] },
     { "source": "wellfound", "url": "https://wellfound.com/role/l/{q}/{city}", "terms": ["software-engineer", "full-stack-engineer"],
       "cities": { "Bengaluru": "bangalore", "Hyderabad": "hyderabad", "Pune": "pune", "Gurugram": "gurgaon", "Noida": "noida" } },
     { "source": "instahyre", "url": "https://www.instahyre.com/search-jobs/?skills={q}&locations={city}&years={years}", "terms": ["Node.js", "Java", "Angular"],
