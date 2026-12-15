@@ -26,6 +26,7 @@ export const TYPE_TIER: Partial<Record<CompanyType, string>> = {
   indian_product: 'Indian product',
   funded_startup: 'Funded startup',
   early_startup: 'Funded startup',
+  it_services: 'IT services',
 };
 const BUSINESS_MODELS = ['product', 'services'];
 const FUNDING_STAGES = ['seed', 'a', 'b', 'c', 'd+', 'listed', 'bootstrapped'];

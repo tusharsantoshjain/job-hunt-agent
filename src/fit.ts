@@ -82,11 +82,14 @@ export function ingestFit(cfg: Config, db: DatabaseSync, results: FitResult[], n
   return report;
 }
 
-/** Matches not yet written to the Sheet, best first, capped per night. */
+/** Matches not yet written to the Sheet, best first (at equal fit, a posted salary first), capped per run. */
 export function pendingMatches(cfg: Config, db: DatabaseSync): (JobRow & { fit: FitResult })[] {
   return (
     db
-      .prepare("SELECT * FROM jobs WHERE status = 'match' ORDER BY fit_score DESC, id LIMIT ?")
+      .prepare(
+        `SELECT * FROM jobs WHERE status = 'match'
+         ORDER BY fit_score DESC, flags LIKE '%"salary unverified"%', id LIMIT ?`,
+      )
       .all(cfg.fit.max_matches_per_night) as unknown as JobRow[]
   ).map((job) => ({ ...job, fit: JSON.parse(job.fit_json!) as FitResult }));
 }

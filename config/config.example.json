@@ -43,7 +43,7 @@
     "spreadsheet_id": "your-sheet-id",
     "tab": "MNC Pipeline",
     "first_data_row": 5,
-    "tiers": ["Product MNC", "GCC / bank", "Enterprise MNC", "Remote US", "Indian product", "Funded startup"]
+    "tiers": ["Product MNC", "GCC / bank", "Enterprise MNC", "Remote US", "Indian product", "Funded startup", "IT services"]
   },
   "web": [
     { "source": "naukri", "url": "https://www.naukri.com/{q}-jobs-in-{city}?experience={years}", "terms": ["software-engineer", "full-stack-developer"],
