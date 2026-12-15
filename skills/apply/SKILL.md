@@ -7,6 +7,8 @@ The scheduled run never applies: it has no one to say yes. This skill is the liv
 
 In Cowork, find the repo once with `find $HOME/mnt -maxdepth 5 -path '*/job-hunt-agent/bin/jha' -print -quit` (two folders up from that file) and run every command with `device_bash` as `cd <repo> && ...`.
 
+The daily run keeps the newest jobs database in my Google Drive folder "job-hunt-agent data", not on the Mac. First refresh the Mac copy: list that folder newest first, `download_file_content` the newest `jha-state-` file (the result names the local file it was saved to), copy it to `/mnt/user-data/outputs/jha-state.tar.gz`, write that to `<repo>/data/old/jha-state.tar.gz` on the Mac with `device_commit_files` (`stagedPath`), then `cd <repo> && bin/state unpack data/old/jha-state.tar.gz`.
+
 ## 1. Pick the jobs
 If I named job ids (the Notes cell of each row starts with "Job id N."), use those. Otherwise read the Sheet tab from `config/config.json` (`sheet.spreadsheet_id`, `sheet.tab`) and list rows whose Stage is "To apply" with a job id, and ask once with AskUserQuestion which to apply to (multi-select, plus "None"). At most 10 in one session.
 
