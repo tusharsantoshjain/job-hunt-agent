@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# The cloud run keeps its code and data in Google Drive between runs (skills/nightly, "Where it runs").
+#   bin/state app <file>      code (git HEAD) + config/config.json + config/profile.md, for a new cloud copy of the code
+#   bin/state pack <file>     the run's data: jobs.db, careers, run files, logs, reports, the last 3 days of raw input
+#   bin/state unpack <file>   either bundle, into this folder
+# Each prints the bundle's sha256, which the Drive upload needs.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+file="${2:?usage: bin/state app|pack|unpack <file.tar.gz>}"
+case "$1" in
+  app)
+    # The committed code plus my gitignored config, each at its own path (git archive --add-file flattens paths).
+    python3 - "$file" <<'PY_EOF'
+import io, subprocess, sys, tarfile
+code = subprocess.run(['git', 'archive', '--format=tar', 'HEAD'], capture_output=True, check=True).stdout
+with tarfile.open(sys.argv[1], 'w:gz') as bundle:
+    with tarfile.open(fileobj=io.BytesIO(code)) as archive:
+        for member in archive.getmembers():
+            bundle.addfile(member, archive.extractfile(member) if member.isfile() else None)
+    for path in ('config/config.json', 'config/profile.md'):
+        bundle.add(path)
+PY_EOF
+    sha256sum "$file" ;;
+  pack)
+    paths=()
+    for path in data/jobs.db data/careers-checked.json data/run data/logs data/reports; do
+      [ -e "$path" ] && paths+=("$path")
+    done
+    [ -d data/inbox/raw ] && while read -r day; do paths+=("$day"); done < <(ls -1d data/inbox/raw/*/ 2>/dev/null | tail -3)
+    tar -czf "$file" --exclude='data/run/old' "${paths[@]}"
+    sha256sum "$file" ;;
+  unpack)
+    tar -xzf "$file" ;;
+  *)
+    echo "usage: bin/state app|pack|unpack <file.tar.gz>" >&2
+    exit 1 ;;
+esac

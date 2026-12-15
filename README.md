@@ -152,7 +152,7 @@ cp config/config.example.json config/config.json    # then edit
 bin/jha doctor                                       # must print "doctor: clean"
 npm test && npm run typecheck
 ```
-Then in Cowork: connect the folder that contains the repo and create a scheduled task that requires this computer, with the prompt "Run the job-hunt-agent nightly skill" (it reads `skills/nightly/SKILL.md`). Resume tailoring: ask Cowork to "tailor my resume" (`skills/review`). Claude Code also works: `/plugin marketplace add /path/to/job-hunt-agent`.
+Then in Cowork, two scheduled tasks run the search in the cloud workspace, with code and data in a Google Drive folder (`skills/nightly`, "Where it runs"): Part 1 needs only connectors; Part 2 also uses the Mac's built-in browser. To send new code or config to the cloud run, `bin/state app <file>` on the Mac and upload that file to the folder as `jha-app-<date>.tar.gz`; each run takes the newest. Applying: "apply to the To apply rows" (`skills/apply`). Resume tailoring: ask Cowork to "tailor my resume" (`skills/review`). Claude Code also works: `/plugin marketplace add /path/to/job-hunt-agent`.
 
 ## Commands
 `bin/jha help` lists them.
