@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { seedFromSheet, upsertCompanies } from '../src/companies.ts';
-import { locationProblem, runGate, salaryMaxLpa, titleProblem, yearsProblem } from '../src/gate.ts';
+import { locationProblem, runGate, salaryMaxLpa, SHORT_JD, titleProblem, yearsProblem } from '../src/gate.ts';
 import { ingestPostings } from '../src/ingest.ts';
 import { memDb, NOW, posting, testConfig } from './helpers.ts';
 
@@ -13,7 +13,7 @@ async function setup(editConfig?: (rawConfig: Record<string, any>) => void) {
     db,
     [
       posting({ company: 'Telstra', jdText: '6+ years of experience in Java. '.repeat(10) }),
-      posting({ company: 'Tesco', title: 'SDE II', jdText: 'Tesco 2-4 years Java role. '.repeat(10) }),
+      posting({ company: 'Tesco', title: 'SDE II', jdText: 'Tesco 2-4 years Java role. '.repeat(20) }),
       posting({ company: 'Nagarro', title: 'Software Engineer', jdText: 'Nagarro 2+ years. '.repeat(20) }),
       posting({ company: 'LowPay', title: 'Software Engineer', jdText: 'LowPay 2+ years. '.repeat(20) }),
       posting({ company: 'GrumpyCo', title: 'Software Engineer', jdText: 'GrumpyCo 2+ years. '.repeat(20) }),
@@ -21,7 +21,7 @@ async function setup(editConfig?: (rawConfig: Record<string, any>) => void) {
         company: 'PostedPay',
         title: 'Software Engineer',
         salaryText: '₹14,00,000 - ₹20,00,000 a year',
-        jdText: 'PostedPay 2+ years. '.repeat(20),
+        jdText: 'PostedPay 2+ years. '.repeat(30),
       }),
       posting({ company: 'NotCached', title: 'Software Engineer', jdText: 'NotCached 2+ years. '.repeat(20) }),
     ],
@@ -227,7 +227,7 @@ test('company_types ["any"] lets a company of unknown type through, without a ty
       rawConfig.filters.company_types = types;
     });
     const db = memDb();
-    ingestPostings(cfg, db, [posting({ company: 'Mystery', jdText: 'Mystery 2+ years. '.repeat(20) })], NOW);
+    ingestPostings(cfg, db, [posting({ company: 'Mystery', jdText: 'Mystery 2+ years. '.repeat(30) })], NOW);
     upsertCompanies(cfg, db, [{ name: 'Mystery', ratingOverall: 4, ratingWlb: 4 }], NOW); // no HQ or model: type unknown
     runGate(cfg, db, NOW);
     return db.prepare('SELECT status, reason, flags FROM jobs').get() as {
@@ -240,4 +240,31 @@ test('company_types ["any"] lets a company of unknown type through, without a ty
   const anyTypeResult = await gateUnknownTypeJob(['any']);
   assert.equal(anyTypeResult.status, 'candidate');
   assert.deepEqual(JSON.parse(anyTypeResult.flags), ['salary pending']);
+});
+
+test('a cut-off JD passes the gate flagged "short JD", a full one is not flagged', () => {
+  const cfg = testConfig((rawConfig) => {
+    rawConfig.filters.company_types = ['any'];
+  });
+  const db = memDb();
+  ingestPostings(
+    cfg,
+    db,
+    [
+      posting({ company: 'Shortco', url: 'https://to.indeed.com/short', jdText: 'Software Engineer II, Java.' }),
+      posting({ company: 'Fullco', url: 'https://to.indeed.com/full', jdText: 'Fullco 2+ years of Java. '.repeat(20) }),
+    ],
+    NOW,
+  );
+  upsertCompanies(
+    cfg,
+    db,
+    ['Shortco', 'Fullco'].map((name) => ({ name, ratingOverall: 4, ratingWlb: 4 })),
+    NOW,
+  );
+  runGate(cfg, db, NOW);
+  const flagsOf = (company: string) =>
+    JSON.parse((db.prepare('SELECT flags FROM jobs WHERE company = ?').get(company) as { flags: string }).flags);
+  assert.ok(flagsOf('Shortco').includes(SHORT_JD));
+  assert.ok(!flagsOf('Fullco').includes(SHORT_JD));
 });

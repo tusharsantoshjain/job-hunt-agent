@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { DAY_MS, type Config } from './config.ts';
 import { getCompany, type CompanyRow, type JobRow } from './db.ts';
-import { salaryMaxLpa, SALARY_NOT_FOUND } from './gate.ts';
+import { salaryMaxLpa, SALARY_NOT_FOUND, SHORT_JD } from './gate.ts';
 import { pendingMatches, type FitResult } from './fit.ts';
 import { companyType, manualPayLpa, TYPE_TIER } from './companies.ts';
 import { companyKey, homeCountry } from './names.ts';
@@ -104,6 +104,7 @@ function notesFor(cfg: Config, job: JobRow, contacts: Referral[]): string {
       ? `Referral: ${contacts.map((contact) => `${contact.name} (${contact.how || 'contact'})`).join(', ')}.`
       : '',
     flags.includes(SALARY_NOT_FOUND) || flags.includes('salary unverified') ? 'Salary not found.' : '',
+    flags.includes(SHORT_JD) ? 'Only part of the JD was read: check the posting.' : '',
     job.posted_at ? `Posted ${job.posted_at}.` : '',
   ];
   return scrub(cfg, parts.filter(Boolean).join(' '));

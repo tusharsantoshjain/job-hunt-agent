@@ -202,6 +202,10 @@ export interface Verdict {
   flags: string[];
 }
 
+/** A description this short was cut off by the source or by the run: the judge scores what is there, the Sheet says so. */
+export const SHORT_JD = 'short JD';
+const SHORT_JD_CHARS = 400;
+
 function evaluate(cfg: Config, job: JobRow, company: CompanyRow, now = new Date()): Verdict {
   const flags: string[] = [];
   const fail = (reason: string): Verdict => ({ pass: false, reason, flags });
@@ -221,6 +225,7 @@ function evaluate(cfg: Config, job: JobRow, company: CompanyRow, now = new Date(
   if (ratings.problem) return fail(ratings.problem);
   if (ratings.unknown) flags.push('ratings unknown');
   if (job.remote) flags.push('remote');
+  if (job.jd_text.trim().length < SHORT_JD_CHARS) flags.push(SHORT_JD);
   return { pass: true, reason: null, flags };
 }
 
