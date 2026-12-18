@@ -10,7 +10,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import { atsPlan } from './ats.ts';
+import { readBoards } from './ats.ts';
 import { DAY_MS, myYears, type Config } from './config.ts';
 import { companiesDue } from './companies.ts';
 import { getJob, jobsWithStatus, type JobRow, type JobStatus } from './db.ts';
@@ -186,14 +186,14 @@ export const statusCounts = (db: DatabaseSync) =>
     count: number;
   }[];
 
-/** Writes one browser script per company job board to data/run/ats-NN.js; the nightly skill runs each on its page. */
-export function atsStep(cfg: Config, db: DatabaseSync, now = new Date()) {
-  ensureDirs(cfg);
-  return atsPlan(cfg, db, now).map(({ script, ...board }, index) => {
-    const scriptFile = join(paths(cfg).run, `ats-${String(index + 1).padStart(2, '0')}.js`);
-    writeFileSync(scriptFile, script);
-    return { ...board, scriptFile };
-  });
+/** Reads every company job board into data/boards/boards-<day>.json. Runs on the Mac, where the board APIs answer. */
+export async function boardsStep(cfg: Config, now = new Date()) {
+  const { postings, errors } = await readBoards(cfg, now);
+  const dir = join(cfg.data_dir, 'boards');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `boards-${runDay(cfg, now)}.json`);
+  writeFileSync(file, JSON.stringify(postings));
+  return { at: now.toISOString(), file, postings: postings.length, errors };
 }
 
 /** Writes a job's posting, fit gaps and JD to data/applications/<id>-<company>/job.md, the input for resume tailoring. */

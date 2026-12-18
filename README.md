@@ -36,7 +36,7 @@ flowchart TB
 | Part | Kind | Where |
 | --- | --- | --- |
 | Scouts (Indeed connector; Naukri, LinkedIn Jobs, Wellfound, Instahyre and careers pages in the built-in browser) | Claude; raw output saved and parsed by code | `skills/nightly`, `src/indeed.ts` |
-| Company job boards (Greenhouse, Lever, Workday public APIs) | code writes a script per board; Claude runs it in the built-in browser | `src/ats.ts`, `src/boards.ts` |
+| Company job boards (Greenhouse, Lever, Workday public APIs) | code only: `jha boards` on the Mac, scheduled by launchd | `src/ats.ts`, `src/boards.ts`, `bin/boards-schedule` |
 | Prefilter, ingest (dedupe by company/title/city and by JD text, 30-day cutoff, 404/410 link check) | code | `src/ingest.ts` |
 | Company cache (MNC flag, ratings, salary, refreshed monthly) | code | `src/companies.ts` |
 | Filter gate (MNC, level, years, location, remote work authorization, salary, ratings) | code | `src/gate.ts` |
@@ -57,11 +57,11 @@ Four layers; imports only point down, and there are no import cycles.
 | Layer | Modules | Job |
 | --- | --- | --- |
 | Entry | `cli.ts` | Reads arguments, calls one step, prints the result. No logic. |
-| Steps | `steps.ts` | One function per `bin/jha` command (plan, hits, ingest, ats, companies-due, gate, fit, report, jd, doctor): reads and writes files, writes the day's notes. |
+| Steps | `steps.ts` | One function per `bin/jha` command (plan, hits, ingest, boards, companies-due, gate, fit, report, jd, doctor): reads and writes files, writes the day's notes. |
 | Domain | `indeed.ts`, `ingest.ts`, `gate.ts`, `companies.ts`, `fit.ts`, `sheet.ts`, `report.ts`, `ats.ts` | Indeed result parsing, ingest (plus the dead-link check), filter rules, company facts and types, fit results, the Sheet write plan, the morning report, the board scripts. Pure logic over the database; no network except the link check. |
 | Foundation | `db.ts`, `config.ts`, `names.ts`, `boards.ts`, `scrub.ts` | SQLite schema and row types, config loading and validation, company and place names, job board types, redaction of employer-internal terms. |
 
-`ats.ts` holds `readBoard`, a function that runs in the browser rather than in Node: `bin/jha ats` sends its source text to the browser with that board's settings.
+`ats.ts` holds `readBoard`, a self-contained function: `bin/jha boards` runs its source text in Node with each board's settings and a minimal DOMParser.
 
 ### Job lifecycle
 
@@ -97,7 +97,7 @@ A job whose company has no cached facts yet stays `new` and is gated on a later 
 v1 used launchd + headless `claude -p`. That failed twice: the first run could not write its files but still reported success, and the 02:17 run had no Indeed connector. Now a Cowork scheduled task, tied to the computer and the connected folder that hold this repo, follows `skills/nightly/SKILL.md`. It has the connectors natively and runs `bin/jha` in the Cowork shell on the Mac. That computer must be awake with the Claude app open at run time. Dates (report names, the day's notes) use `timezone` from the config, because the Cowork shell runs in UTC.
 
 1. `jha plan` -> Indeed searches saved as `search-NN.json` -> `jha hits` (parse + prefilter) -> details for new hits only -> `jha ingest <dir>`.
-2. Company job boards: `jha ats` -> each script run on its board page -> `jha ingest ats-NN.json`. Careers pages -> `jha ingest careers-<day>.json` -> `jha careers-done`.
+2. Company job boards: `jha boards` on the Mac at 12:45 -> Part 2 copies `data/boards/boards-<day>.json` -> `jha ingest`. Careers pages -> `jha ingest careers-<day>.json` -> `jha careers-done`.
 3. `jha companies-due` -> Indeed company data -> `jha companies-ingest`.
 4. `jha gate` -> fit-judge and fit-reviewer subagents in batches of 5 -> `jha fit-ingest`.
 5. `jha report` -> `data/reports/<day>.md`. Unscored candidates are retried the next run.
@@ -125,7 +125,7 @@ Many companies post first, or only, on their own hiring system. List them in `se
   { "company": "NVIDIA", "ats": "workday", "board": "https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite" }
 ]
 ```
-The board token is the part after `boards.greenhouse.io/` or `jobs.lever.co/`; for Workday it is the careers site URL. These APIs are public but the Cowork shell's network cannot reach them, so `jha ats` writes one small script per board and the nightly skill runs it in the built-in browser on that board's page. The script makes a rough first cut (engineering title, not senior or intern, one of your places, within `max_age_days`, not stored before) and returns at most 5 new postings per board per night, so its output stays small. Everything it returns still goes through `ingest` and the full gate. Workday ranks a company's jobs worldwide, so it is searched as "<query> <city>" for each query and city.
+The board token is the part after `boards.greenhouse.io/` or `jobs.lever.co/`; for Workday it is the careers site URL. These APIs are public, but the Cowork shells cannot reach them, so `bin/jha boards` runs on the Mac, started daily at 12:45 by launchd: run `bin/boards-schedule` once in Terminal to set that up. It reads up to 50 matching postings per board with descriptions up to 6,000 characters into `data/boards/boards-<day>.json`, and Part 2 copies that file into the run without it passing through the model. The script makes a rough first cut (engineering title, not senior or intern, one of your places, within `max_age_days`); `ingest` dedupes and the full gate decides. Workday ranks a company's jobs worldwide, so it is searched as "<query> <city>" for each query and city.
 
 ## Adapting to your search
 The example config is tuned for an engineer with about 2 years of experience looking in Indian cities. Every India-specific rule is a setting:

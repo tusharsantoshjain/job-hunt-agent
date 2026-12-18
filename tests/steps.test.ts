@@ -7,7 +7,7 @@ import { openDb } from '../src/db.ts';
 import { ingestFit } from '../src/fit.ts';
 import { ingestPostings } from '../src/ingest.ts';
 import {
-  atsStep,
+  boardsStep,
   backupDb,
   buildPlan,
   companiesDueStep,
@@ -112,33 +112,38 @@ test('jdStep writes the posting, fit gaps and full JD for tailoring; an unknown 
   assert.throws(() => jdStep(cfg, db, 99), /no job 99/);
 });
 
-test('atsStep writes one browser script per board, in config order', () => {
+test('boardsStep reads every board in Node, decodes HTML and keeps going when one board fails', async () => {
   const cfg = testConfig((rawConfig) => {
     rawConfig.search.ats_boards = [
       { company: 'Acme', ats: 'greenhouse', board: 'acme' },
-      { company: 'Beta', ats: 'workday', board: 'https://beta.wd1.myworkdayjobs.com/BetaJobs' },
+      { company: 'Gone', ats: 'lever', board: 'gone' },
     ];
   });
-  const boards = atsStep(cfg, memDb(), NOW);
-  assert.deepEqual(
-    boards.map((board) => [board.company, board.page]),
-    [
-      ['Acme', 'https://boards-api.greenhouse.io/v1/boards/acme/jobs'],
-      ['Beta', 'https://beta.wd1.myworkdayjobs.com/BetaJobs'],
-    ],
-  );
-  assert.equal(boards[1]!.scriptFile, join(paths(cfg).run, 'ats-02.js'));
-  assert.match(readFileSync(boards[1]!.scriptFile, 'utf8'), /"tenant":"beta","site":"BetaJobs"/);
-  assert.deepEqual(
-    atsStep(
-      testConfig((rawConfig) => {
-        rawConfig.search.ats_boards = [];
-      }),
-      memDb(),
-      NOW,
-    ),
-    [],
-  );
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: string) =>
+    url.includes('/boards/acme/')
+      ? Response.json({
+          jobs: [
+            {
+              id: 7,
+              title: 'Software Engineer II',
+              location: { name: 'Pune, India' },
+              first_published: NOW.toISOString(),
+              content: '&lt;p&gt;Java &amp;amp; Spring&lt;/p&gt;',
+            },
+          ],
+        })
+      : new Response('', { status: 404 })) as typeof fetch;
+  try {
+    const result = await boardsStep(cfg, NOW);
+    assert.equal(result.postings, 1);
+    assert.match(result.errors[0]!, /^Gone: .*404/);
+    const [posting] = JSON.parse(readFileSync(result.file, 'utf8'));
+    assert.equal(posting.url, 'https://boards.greenhouse.io/acme/jobs/7');
+    assert.equal(posting.jdText, 'Java & Spring');
+  } finally {
+    globalThis.fetch = realFetch;
+  }
 });
 
 test('hits, ingest and companies-due read the saved scout output of a night', async () => {

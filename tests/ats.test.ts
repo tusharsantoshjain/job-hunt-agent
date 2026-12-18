@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { atsPlan, boardScript } from '../src/ats.ts';
+import { boardScript, htmlText } from '../src/ats.ts';
 import { workdayParts, type AtsBoard } from '../src/boards.ts';
 import { parseConfig } from '../src/config.ts';
 import { ingestPostings, type RawPosting } from '../src/ingest.ts';
@@ -47,36 +47,34 @@ test('greenhouse: keeps new, recent, mid-level jobs in my places; canonical link
     first_published: daysAgo(ageInDays),
     content: `&lt;p&gt;${JOB_DESCRIPTION}&lt;/p&gt;&lt;ul&gt;&lt;li&gt;Kafka &amp;amp; AWS&lt;/li&gt;&lt;/ul&gt;`,
   });
-  const postings = await runBoardScript(
-    boardScript(cfg, acmeBoard, ['https://boards.greenhouse.io/acme/jobs/5'], NOW),
-    {
-      'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true': {
-        jobs: [
-          greenhouseJob(1, 'Software Engineer II', 'Bengaluru, India'),
-          greenhouseJob(2, 'Senior Software Engineer', 'Bengaluru, India'),
-          greenhouseJob(3, 'Software Engineer', 'London, UK'),
-          greenhouseJob(4, 'Software Engineer', 'Pune', 90),
-          greenhouseJob(5, 'Backend Engineer', 'Hyderabad'),
-          greenhouseJob(6, 'Product Designer', 'Pune'),
-        ],
-      },
+  const postings = await runBoardScript(boardScript(cfg, acmeBoard, NOW), {
+    'https://boards-api.greenhouse.io/v1/boards/acme/jobs?content=true': {
+      jobs: [
+        greenhouseJob(1, 'Software Engineer II', 'Bengaluru, India'),
+        greenhouseJob(2, 'Senior Software Engineer', 'Bengaluru, India'),
+        greenhouseJob(3, 'Software Engineer', 'London, UK'),
+        greenhouseJob(4, 'Software Engineer', 'Pune', 90),
+        greenhouseJob(5, 'Backend Engineer', 'Hyderabad'),
+        greenhouseJob(6, 'Product Designer', 'Pune'),
+      ],
     },
-  );
+  });
   assert.deepEqual(
     postings.map((posting) => posting.url),
-    ['https://boards.greenhouse.io/acme/jobs/1'],
+    ['https://boards.greenhouse.io/acme/jobs/1', 'https://boards.greenhouse.io/acme/jobs/5'],
   );
   assert.equal(postings[0]!.company, 'Acme');
   assert.equal(postings[0]!.source, 'greenhouse');
   assert.doesNotMatch(postings[0]!.jdText, /<|&lt;/);
   assert.match(postings[0]!.jdText, /Kafka & AWS/);
   const db = memDb();
-  assert.equal(ingestPostings(cfg, db, postings, NOW).added, 1);
+  const report = ingestPostings(cfg, db, postings, NOW);
+  assert.deepEqual([report.added, report.duplicate], [1, 1]); // both fixtures share one JD text
 });
 
 test('lever: remote roles, posted salary, lists folded into the JOB_DESCRIPTION', async () => {
   const cfg = testConfig();
-  const postings = await runBoardScript(boardScript(cfg, { company: 'Beta', ats: 'lever', board: 'beta' }, [], NOW), {
+  const postings = await runBoardScript(boardScript(cfg, { company: 'Beta', ats: 'lever', board: 'beta' }, NOW), {
     'https://api.lever.co/v0/postings/beta?mode=json': [
       {
         text: 'Full Stack Engineer',
@@ -119,7 +117,7 @@ test('workday: searches each query, decides "N Locations" on the details, skips 
   const calls: { url: string; body?: string }[] = [];
   const workdayApi = 'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/AcmeCareers';
   const postings = await runBoardScript(
-    boardScript(cfg, { company: 'Acme', ats: 'workday', board }, [], NOW),
+    boardScript(cfg, { company: 'Acme', ats: 'workday', board }, NOW),
     {
       [`${workdayApi}/jobs`]: {
         total: 3,
@@ -171,19 +169,14 @@ test('workday: searches each query, decides "N Locations" on the details, skips 
   assert.equal(calls.filter((call) => /SE_R3|SE_R4/.test(call.url)).length, 0); // no details call for filtered jobs
 });
 
-test('workdayParts, boards in the plan, and config validation', () => {
+test('workdayParts, htmlText, and config validation', () => {
   assert.deepEqual(workdayParts('https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite'), {
     host: 'nvidia.wd5.myworkdayjobs.com',
     tenant: 'nvidia',
     site: 'NVIDIAExternalCareerSite',
   });
   assert.equal(workdayParts('https://example.com/careers'), null);
-  const cfg = testConfig((rawConfig) => {
-    rawConfig.search.ats_boards = [{ company: 'Acme', ats: 'greenhouse', board: 'acme' }];
-  });
-  const plan = atsPlan(cfg, memDb(), NOW);
-  assert.equal(plan[0]!.page, 'https://boards-api.greenhouse.io/v1/boards/acme/jobs');
-  assert.match(plan[0]!.script, /^\(async function readBoard\(/);
+  assert.equal(htmlText('<p>Kafka &amp;amp; AWS&nbsp;&#8212; &#x27;Java&#39;</p>'), "Kafka &amp; AWS \u2014 'Java'");
   const invalidConfig = JSON.parse(JSON.stringify(testConfig()));
   invalidConfig.search.ats_boards = [
     { company: 'X', ats: 'workday', board: 'https://example.com/jobs' },

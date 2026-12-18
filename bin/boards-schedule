@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Run once in Terminal on the Mac: `bin/jha boards` then runs every day at 12:45, before Part 2 (13:16) copies its file.
+# launchd runs a missed time when the Mac wakes. Undo: launchctl bootout gui/$(id -u)/job-hunt-agent.boards
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+node="$(command -v node)"
+plist="$HOME/Library/LaunchAgents/job-hunt-agent.boards.plist"
+mkdir -p "$HOME/Library/LaunchAgents" "$repo/data/logs"
+cat > "$plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>job-hunt-agent.boards</string>
+  <key>ProgramArguments</key>
+  <array><string>$node</string><string>--no-warnings=ExperimentalWarning</string><string>$repo/src/cli.ts</string><string>boards</string></array>
+  <key>WorkingDirectory</key><string>$repo</string>
+  <key>StartCalendarInterval</key><dict><key>Hour</key><integer>12</integer><key>Minute</key><integer>45</integer></dict>
+  <key>StandardOutPath</key><string>$repo/data/logs/boards.log</string>
+  <key>StandardErrorPath</key><string>$repo/data/logs/boards.log</string>
+</dict>
+</plist>
+PLIST
+launchctl bootout "gui/$(id -u)/job-hunt-agent.boards" 2>/dev/null || true
+launchctl bootstrap "gui/$(id -u)" "$plist"
+echo "scheduled daily at 12:45 with $node; log: $repo/data/logs/boards.log"

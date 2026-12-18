@@ -6,8 +6,8 @@ import { openDb } from './db.ts';
 import { doctorIssues } from './doctor.ts';
 import { note, paths, readJsonFile, runDay } from './files.ts';
 import {
-  atsStep,
   backupDb,
+  boardsStep,
   buildPlan,
   companiesDueStep,
   fitStep,
@@ -32,7 +32,7 @@ const USAGE = `jha: job-hunt-agent core (steps run by the nightly skill)
   hits <dir> [--final]             parse saved Indeed results (search-*.json|md) and browser hits (web-*.json), prefilter; prints what needs details
   ingest <dir | postings.json>     dir: saved Indeed details (details-*.md|json); file: a JSON postings array
   careers-done <company> ...       record careers pages checked tonight
-  ats                              write data/run/ats-NN.js, one browser script per company job board (search.ats_boards)
+  boards                           read every company job board (search.ats_boards) into data/boards/boards-<day>.json; run on the Mac
   companies-due                    up to 25 companies missing from the cache or past the refresh window, stored jobs' first
   companies-ingest <companies.json>
   gate                             match rules over new jobs; writes data/run/candidates.json
@@ -144,8 +144,8 @@ async function main(argv: string[]) {
     }
     case 'sheet-ack':
       return print(`synced ${ackSheet(db, readJsonFile<SheetPlan>(args[0]))} job(s)`);
-    case 'ats':
-      return print(atsStep(cfg, db));
+    case 'boards':
+      return print(await boardsStep(cfg));
     case 'jd': {
       const jobId = Number(args[0]);
       if (!Number.isInteger(jobId) || jobId <= 0) throw new Error('usage: jd <jobId>');
