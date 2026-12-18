@@ -61,10 +61,18 @@ async function readBoard(params: ScriptParams): Promise<string> {
     titleOk(title) && placeOk(location) && !(ageDays !== null && ageDays > params.maxAgeDays);
   const daysSince = (iso: string | null) => (iso ? (params.now - Date.parse(iso)) / DAY_MS : null);
 
+  // A 429 (Workday throttles bursts) waits Retry-After, or 2, 4 then 6 seconds, and tries again, three times at most.
   const getJson = async (url: string, init?: RequestInit): Promise<any> => {
-    const response = await fetch(url, init);
-    if (!response.ok) throw new Error(`${url} ${response.status}`);
-    return response.json();
+    for (let attempt = 1; ; attempt++) {
+      const response = await fetch(url, init);
+      if (response.status === 429 && attempt <= 3) {
+        const after = response.headers?.get('retry-after');
+        await new Promise((done) => setTimeout(done, after != null ? Number(after) * 1000 : 2000 * attempt));
+        continue;
+      }
+      if (!response.ok) throw new Error(`${url} ${response.status}`);
+      return response.json();
+    }
   };
 
   const out: object[] = [];
@@ -142,10 +150,10 @@ async function readBoard(params: ScriptParams): Promise<string> {
       const match = lowered.match(/(\d+)(\+?)\s*days?/); // "30+ Days Ago" is more than 30
       return match ? Number(match[1]) + (match[2] ? 1 : 0) : null;
     };
-    // Six requests at a time, to stay polite to the board.
+    // Three requests at a time: Workday answers bursts with 429.
     const inChunks = async <T, R>(items: T[], fn: (item: T) => Promise<R>) => {
       const results: R[] = [];
-      for (let i = 0; i < items.length; i += 6) results.push(...(await Promise.all(items.slice(i, i + 6).map(fn))));
+      for (let i = 0; i < items.length; i += 3) results.push(...(await Promise.all(items.slice(i, i + 3).map(fn))));
       return results;
     };
 

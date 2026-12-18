@@ -184,3 +184,29 @@ test('workdayParts, htmlText, and config validation', () => {
   ];
   assert.throws(() => parseConfig(invalidConfig), /ats_boards\[0\][\s\S]*ats_boards\[1\]/);
 });
+
+test('a throttled board (429) is retried after Retry-After, then read', async () => {
+  const cfg = testConfig();
+  let throttled = 2;
+  (globalThis as any).fetch = async () =>
+    throttled-- > 0
+      ? { ok: false, status: 429, headers: new Headers({ 'retry-after': '0' }), json: async () => ({}) }
+      : {
+          ok: true,
+          status: 200,
+          json: async () => [
+            {
+              text: 'Software Engineer',
+              hostedUrl: 'https://jobs.lever.co/beta/a1',
+              createdAt: Date.parse(daysAgo(1)),
+              categories: { location: 'Pune' },
+              descriptionPlain: JOB_DESCRIPTION,
+            },
+          ],
+        };
+  const postings = JSON.parse(
+    await (0, eval)(boardScript(cfg, { company: 'Beta', ats: 'lever', board: 'beta' }, NOW)),
+  ) as RawPosting[];
+  assert.equal(postings.length, 1);
+  assert.equal(throttled, -1); // two 429s, then the answer
+});
