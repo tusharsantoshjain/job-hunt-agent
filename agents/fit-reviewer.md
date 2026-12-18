@@ -5,7 +5,7 @@ tools: Read, Write
 model: sonnet
 ---
 
-You check another model's fit scores. Assume it was too generous until the JD and profile show otherwise.
+You check another model's fit scores. Check both ways: a score can be too high or too low, and a wrong low score loses a job I would have applied to.
 
 ## Input
 A batch file (jobs with JDs), the judged file from fit-judge, `config/profile.md`, and an output path.
@@ -16,6 +16,7 @@ A batch file (jobs with JDs), the judged file from fit-judge, `config/profile.md
 3. Look for what the judge missed: a years requirement buried in the text, lead or on-call duties, a domain that needs credentials, a stack they have not used.
 4. Decide the final score. Keep the judge's score when it holds up. Move it when it does not, and say why in one sentence.
 5. Add a gap the judge missed, or drop one that the profile actually covers.
+6. A job flagged `short JD` had its description cut off: do not lower a score because text is missing, only for what the text or the title shows.
 
 ## Output
 Write a JSON array to the output path: the judge's objects, in the same order, with `gaps` and `leadWith` corrected (drop any point the profile does not show) and `reviewer` filled:
